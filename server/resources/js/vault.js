@@ -54,6 +54,16 @@ const pairingCodeBox = document.getElementById('pairing-code-box');
 const pairingCode = document.getElementById('pairing-code');
 const pairingStatus = document.getElementById('pairing-status');
 const pairingError = document.getElementById('pairing-error');
+const pairingQrCreate = document.getElementById('pairing-qr-create');
+const pairingQrBox = document.getElementById('pairing-qr-box');
+const pairingQrCanvas = document.getElementById('pairing-qr-canvas');
+const pairingQrStatus = document.getElementById('pairing-qr-status');
+const pairingQrExpires = document.getElementById('pairing-qr-expires');
+const pairingQrError = document.getElementById('pairing-qr-error');
+const pairingOpenApp = document.getElementById('pairing-open-app');
+const pairingCopyLink = document.getElementById('pairing-copy-link');
+const pairingApprove = document.getElementById('pairing-approve');
+const pairingLegacyDetails = document.getElementById('pairing-legacy-details');
 const deviceList = document.getElementById('device-list');
 const deviceStatus = document.getElementById('device-status');
 const deviceError = document.getElementById('device-error');
@@ -185,6 +195,13 @@ let keysCache = null;
 let pairingTimer = null;
 let pairingSessionId = null;
 let pairingBusy = false;
+let pairingPublicKey = null;
+let pairingHandoffUri = null;
+let pairingHandoffExpiresAt = null;
+let pairingHandoffTimer = null;
+let pairingHandoffSessionId = null;
+let pairingHandoffPollAt = 0;
+const pairingSessionKey = 'mypass.pairing.session';
 let identityPublicKey = null;
 let identityPrivateKey = null;
 let acceptedContacts = [];
@@ -214,6 +231,7 @@ const autoLockKey = 'mypass.autoLockMinutes';
 
 const toB64 = (bytes) => sodium.to_base64(bytes, sodium.base64_variants.ORIGINAL);
 const fromB64 = (value) => sodium.from_base64(value, sodium.base64_variants.ORIGINAL);
+const toB64Url = (bytes) => sodium.to_base64(bytes, sodium.base64_variants.URLSAFE_NO_PADDING);
 const toJson = (value) => sodium.from_string(JSON.stringify(value));
 
 function showError(element, message) {
@@ -933,6 +951,7 @@ async function finishUnlock(keys, candidateKey) {
     await loadShares();
     await loadRequests();
     await loadDevices();
+    restorePairingSession();
     if (startingTab === 'generador') {
         passGenerator?.open('flight');
     }
@@ -1263,6 +1282,290 @@ function stopPairing() {
     }
     pairingSessionId = null;
     pairingBusy = false;
+    pairingPublicKey = null;
+    if (pairingApprove) {
+        pairingApprove.hidden = true;
+    }
+    try {
+        sessionStorage.removeItem(pairingSessionKey);
+    } catch {
+        // sessionStorage puede no estar disponible en modo privado.
+    }
+}
+
+function stopPairingHandoff() {
+    if (pairingHandoffTimer) {
+        clearInterval(pairingHandoffTimer);
+        pairingHandoffTimer = null;
+    }
+    pairingHandoffUri = null;
+    pairingHandoffExpiresAt = null;
+    pairingHandoffSessionId = null;
+    pairingHandoffPollAt = 0;
+    if (pairingQrBox) {
+        pairingQrBox.hidden = true;
+    }
+    if (pairingOpenApp) {
+        pairingOpenApp.href = '#';
+    }
+    if (pairingQrError) {
+        hideError(pairingQrError);
+    }
+    if (pairingQrStatus) {
+        pairingQrStatus.textContent = '';
+    }
+}
+
+function bytesToHex(bytes) {
+    return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+function rememberPairingSession(id, code, expiresAt) {
+    try {
+        sessionStorage.setItem(pairingSessionKey, JSON.stringify({ id, code, expiresAt }));
+    } catch {
+        // Sin sessionStorage la sesión sigue activa mientras no se recargue.
+    }
+}
+
+function hasActivePairingSession() {
+    if (!pairingSessionId) {
+        return false;
+    }
+
+    try {
+        const saved = JSON.parse(sessionStorage.getItem(pairingSessionKey) || 'null');
+        return Boolean(saved?.expiresAt && Date.parse(saved.expiresAt) > Date.now());
+    } catch {
+        return false;
+    }
+}
+
+function restorePairingSession() {
+    if (pairingSessionId) {
+        return;
+    }
+
+    let saved = null;
+    try {
+        saved = JSON.parse(sessionStorage.getItem(pairingSessionKey) || 'null');
+    } catch {
+        saved = null;
+    }
+
+    if (!saved?.id || !saved?.expiresAt) {
+        return;
+    }
+
+    if (Date.parse(saved.expiresAt) <= Date.now()) {
+        try {
+            sessionStorage.removeItem(pairingSessionKey);
+        } catch {
+            // Ignorar.
+        }
+        return;
+    }
+
+    pairingSessionId = saved.id;
+    if (pairingLegacyDetails) {
+        pairingLegacyDetails.open = true;
+    }
+    if (pairingCodeBox) {
+        pairingCodeBox.hidden = false;
+    }
+    if (pairingCode) {
+        pairingCode.textContent = saved.code
+            ? `${saved.code.slice(0, 3)} ${saved.code.slice(3)}`
+            : '— — —';
+    }
+    if (pairingStatus) {
+        pairingStatus.textContent = t('Reconectando la sesión de conexión…');
+    }
+    startPairingPolling();
+}
+
+function startPairingPolling() {
+    if (pairingTimer) {
+        clearInterval(pairingTimer);
+    }
+    pairingTimer = setInterval(pollPairing, 2000);
+    pollPairing();
+}
+
+function startPairingHandoffCountdown(expiresAt) {
+    const tick = () => {
+        const remaining = Date.parse(expiresAt) - Date.now();
+
+        if (remaining <= 0) {
+            if (pairingHandoffTimer) {
+                clearInterval(pairingHandoffTimer);
+                pairingHandoffTimer = null;
+            }
+            if (pairingQrStatus) {
+                pairingQrStatus.textContent = t('El código venció. Genera uno nuevo.');
+            }
+            if (pairingQrExpires) {
+                pairingQrExpires.textContent = '';
+            }
+            if (pairingQrCanvas) {
+                const context = pairingQrCanvas.getContext('2d');
+                context?.clearRect(0, 0, pairingQrCanvas.width, pairingQrCanvas.height);
+            }
+            pairingHandoffUri = null;
+            if (pairingOpenApp) {
+                pairingOpenApp.href = '#';
+            }
+            return;
+        }
+
+        const seconds = Math.ceil(remaining / 1000);
+        const minutes = Math.floor(seconds / 60);
+        const rest = String(seconds % 60).padStart(2, '0');
+
+        if (pairingQrExpires) {
+            pairingQrExpires.textContent = tf('Válido por :time. No compartas este código.', {
+                time: `${minutes}:${rest}`,
+            });
+        }
+
+        if (Date.now() >= pairingHandoffPollAt) {
+            pairingHandoffPollAt = Date.now() + 3000;
+            pollPairingHandoff();
+        }
+    };
+
+    tick();
+    pairingHandoffTimer = setInterval(tick, 1000);
+}
+
+async function pollPairingHandoff() {
+    if (!pairingHandoffSessionId) {
+        return;
+    }
+
+    try {
+        const response = await fetch(`${pairingBase}/${pairingHandoffSessionId}`, {
+            headers: { Accept: 'application/json' },
+            credentials: 'same-origin',
+        });
+
+        if (!response.ok) {
+            return;
+        }
+
+        const data = (await response.json()).data;
+        if (data.status !== 'used') {
+            return;
+        }
+
+        if (pairingHandoffTimer) {
+            clearInterval(pairingHandoffTimer);
+            pairingHandoffTimer = null;
+        }
+
+        pairingHandoffSessionId = null;
+        pairingHandoffUri = null;
+        if (pairingQrStatus) {
+            pairingQrStatus.textContent = t('Celular conectado. Ya puede abrir la bóveda con su PIN.');
+        }
+        if (pairingQrExpires) {
+            pairingQrExpires.textContent = '';
+        }
+        if (pairingQrCanvas) {
+            const context = pairingQrCanvas.getContext('2d');
+            context?.clearRect(0, 0, pairingQrCanvas.width, pairingQrCanvas.height);
+        }
+        if (pairingOpenApp) {
+            pairingOpenApp.href = '#';
+        }
+        setTimeout(loadDevices, 1000);
+    } catch {
+        // La comprobación es informativa; el QR sigue siendo válido.
+    }
+}
+
+async function createPairingHandoff() {
+    if (!masterKey) {
+        if (pairingQrBox) {
+            pairingQrBox.hidden = false;
+        }
+        showError(pairingQrError, t('Primero desbloquea la bóveda.'));
+        return;
+    }
+
+    hideError(pairingQrError);
+    stopPairing();
+    stopPairingHandoff();
+    pairingQrCreate.disabled = true;
+    setButtonText(pairingQrCreate, t('Generando…'));
+
+    let secret = null;
+
+    try {
+        await sodium.ready;
+        secret = sodium.randombytes_buf(32);
+        const secretToken = toB64Url(secret);
+        const sealed = seal(masterKey, secret);
+        const secretHash = sodium.crypto_hash_sha256(sodium.from_string(secretToken));
+
+        const body = await postJson(`${pairingBase}/handoff`, {
+            secret_hash: bytesToHex(secretHash),
+            encrypted_master_key: toB64(sealed),
+        });
+
+        const data = body?.data ?? {};
+        if (!data.id) {
+            throw new Error(t('No se pudo generar el código QR.'));
+        }
+
+        pairingHandoffSessionId = data.id;
+        pairingHandoffUri = `mypass://pair?v=1&s=${encodeURIComponent(data.id)}&k=${secretToken}`;
+        pairingHandoffExpiresAt = data.expires_at || new Date(Date.now() + 10 * 60_000).toISOString();
+        pairingHandoffPollAt = Date.now() + 3000;
+
+        const { default: QRCode } = await import('qrcode');
+        await QRCode.toCanvas(pairingQrCanvas, pairingHandoffUri, {
+            width: 260,
+            margin: 1,
+            color: { dark: '#000000', light: '#ffffff' },
+        });
+
+        if (pairingOpenApp) {
+            pairingOpenApp.href = pairingHandoffUri;
+        }
+        if (pairingQrStatus) {
+            pairingQrStatus.textContent = t('Escanea este código con la app de My Pass.');
+        }
+        pairingQrBox.hidden = false;
+        setButtonText(pairingQrCreate, t('Generar otro código QR'));
+        startPairingHandoffCountdown(pairingHandoffExpiresAt);
+    } catch (error) {
+        if (pairingQrBox) {
+            pairingQrBox.hidden = false;
+        }
+        showError(pairingQrError, error.message || t('No se pudo generar el código QR.'));
+        setButtonText(pairingQrCreate, t('Mostrar código QR'));
+    } finally {
+        if (secret) {
+            sodium.memzero(secret);
+        }
+        pairingQrCreate.disabled = false;
+    }
+}
+
+async function copyPairingLink() {
+    if (!pairingHandoffUri) {
+        return;
+    }
+
+    try {
+        await navigator.clipboard.writeText(pairingHandoffUri);
+        if (pairingQrStatus) {
+            pairingQrStatus.textContent = t('Enlace copiado. Pégalo en Mi Pass.');
+        }
+    } catch {
+        showError(pairingQrError, t('No se pudo copiar el enlace.'));
+    }
 }
 
 async function approvePairing(sessionId, publicKey) {
@@ -1293,10 +1596,13 @@ async function approvePairing(sessionId, publicKey) {
     });
 
     if (!response.ok) {
-        throw new Error(t('No se pudo autorizar el celular.'));
+        const body = await response.json().catch(() => ({}));
+        throw new Error(body.message || t('No se pudo autorizar el celular.'));
     }
 
-    pairingStatus.textContent = t('Celular conectado. Ya puede abrir la bóveda con su PIN.');
+    if (pairingStatus) {
+        pairingStatus.textContent = t('Celular conectado. Ya puede abrir la bóveda con su PIN.');
+    }
     stopPairing();
     setTimeout(loadDevices, 5000);
 }
@@ -1321,13 +1627,21 @@ async function pollPairing() {
         const data = (await response.json()).data;
 
         if (data.status === 'joined' && data.public_key) {
-            pairingStatus.textContent = t('Celular detectado. Autorizando…');
+            pairingPublicKey = data.public_key;
+            if (pairingApprove) {
+                pairingApprove.hidden = false;
+            }
+            if (pairingStatus) {
+                pairingStatus.textContent = t('Celular detectado. Autorizando…');
+            }
             await approvePairing(pairingSessionId, data.public_key);
             return;
         }
 
         if (data.status === 'approved') {
-            pairingStatus.textContent = t('Celular conectado.');
+            if (pairingStatus) {
+                pairingStatus.textContent = t('Celular conectado.');
+            }
             stopPairing();
             return;
         }
@@ -1336,11 +1650,29 @@ async function pollPairing() {
             throw new Error(t('El código venció. Genera uno nuevo.'));
         }
 
-        pairingStatus.textContent = t('Esperando a que escribas el código en el celular…');
+        if (pairingStatus) {
+            pairingStatus.textContent = t('Esperando a que escribas el código en el celular…');
+        }
     } catch (error) {
-        stopPairing();
-        showError(pairingError, error.message || t('No se pudo conectar el celular.'));
-        pairingStatus.textContent = '';
+        if (pairingPublicKey && pairingSessionId) {
+            if (pairingTimer) {
+                clearInterval(pairingTimer);
+                pairingTimer = null;
+            }
+            if (pairingApprove) {
+                pairingApprove.hidden = false;
+            }
+            showError(pairingError, error.message || t('No se pudo autorizar el celular.'));
+            if (pairingStatus) {
+                pairingStatus.textContent = t('Toca “Autorizar celular” para reintentar.');
+            }
+        } else {
+            stopPairing();
+            showError(pairingError, error.message || t('No se pudo conectar el celular.'));
+            if (pairingStatus) {
+                pairingStatus.textContent = '';
+            }
+        }
     } finally {
         pairingBusy = false;
     }
@@ -2633,6 +2965,7 @@ async function createPairing() {
 
     hideError(pairingError);
     stopPairing();
+    stopPairingHandoff();
     pairingCreate.disabled = true;
     setButtonText(pairingCreate, t('Generando…'));
 
@@ -2654,13 +2987,16 @@ async function createPairing() {
 
         const data = (await response.json()).data;
         pairingSessionId = data.id;
+        pairingPublicKey = null;
+        if (pairingLegacyDetails) {
+            pairingLegacyDetails.open = true;
+        }
         pairingCode.textContent = `${data.code.slice(0, 3)} ${data.code.slice(3)}`;
         pairingStatus.textContent = t('Esperando a que escribas el código en el celular…');
         pairingCodeBox.hidden = false;
         setButtonText(pairingCreate, t('Generar otro código'));
-
-        pairingTimer = setInterval(pollPairing, 2000);
-        pollPairing();
+        rememberPairingSession(data.id, data.code, data.expires_at);
+        startPairingPolling();
     } catch (error) {
         showError(pairingError, error.message || t('No se pudo generar el código.'));
         setButtonText(pairingCreate, t('Generar código'));
@@ -3879,6 +4215,7 @@ function canAutoLock() {
     return Boolean(masterKey)
         && !wallet?.presentation?.open
         && !passGenerator?.ocrBusy
+        && !hasActivePairingSession()
         && !document.querySelector('dialog[open]');
 }
 
@@ -3903,12 +4240,16 @@ function handleVisibilityChange() {
     const minutes = autoLockMinutes();
     const hiddenLimit = Math.min(Math.max(minutes, 1) * 60_000, 120_000);
 
-    if (minutes > 0 && masterKey && hiddenAt && Date.now() - hiddenAt >= hiddenLimit) {
+    if (minutes > 0 && masterKey && !hasActivePairingSession() && hiddenAt && Date.now() - hiddenAt >= hiddenLimit) {
         lock(t('La bóveda se bloqueó mientras estabas fuera.'));
     }
 
     hiddenAt = null;
     markActivity();
+
+    if (!document.hidden && pairingSessionId) {
+        pollPairing();
+    }
 }
 
 function lock(reason = '') {
@@ -3969,11 +4310,15 @@ function lock(reason = '') {
     emergencyKeyInput.value = '';
     emergencyStatus.textContent = '';
     stopPairing();
+    stopPairingHandoff();
     if (pairingCodeBox) {
         pairingCodeBox.hidden = true;
     }
     if (pairingCreate) {
         setButtonText(pairingCreate, t('Generar código'));
+    }
+    if (pairingQrCreate) {
+        setButtonText(pairingQrCreate, t('Mostrar código QR'));
     }
     if (deviceList) {
         deviceList.replaceChildren();
@@ -4449,6 +4794,22 @@ if (app) {
     document.addEventListener('visibilitychange', handleVisibilityChange);
     setInterval(checkAutoLock, 30_000);
     pairingCreate?.addEventListener('click', createPairing);
+    pairingQrCreate?.addEventListener('click', createPairingHandoff);
+    pairingCopyLink?.addEventListener('click', copyPairingLink);
+    pairingApprove?.addEventListener('click', async () => {
+        if (!pairingSessionId || !pairingPublicKey) {
+            return;
+        }
+
+        pairingApprove.disabled = true;
+        try {
+            await approvePairing(pairingSessionId, pairingPublicKey);
+        } catch (error) {
+            showError(pairingError, error.message || t('No se pudo autorizar el celular.'));
+        } finally {
+            pairingApprove.disabled = false;
+        }
+    });
     contactForm?.addEventListener('submit', addContact);
     requestForm?.addEventListener('submit', createRequest);
     shareSend?.addEventListener('click', sendShare);

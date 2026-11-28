@@ -36,6 +36,7 @@ class VaultItemController extends Controller
         }
 
         $items = $query
+            ->with('blob:id,size')
             ->orderByDesc($onlyTrashed ? 'deleted_at' : 'updated_at')
             ->get()
             ->map(fn (VaultItem $item) => $this->payload($item));
@@ -218,6 +219,7 @@ class VaultItemController extends Controller
             'state' => $item->trashed() ? 'trashed' : $item->state,
             'encrypted_metadata' => $item->encrypted_metadata,
             'blob_id' => $item->blob_id,
+            'blob_size' => $item->blob?->size,
             'version' => $item->version,
             'expires_at' => $item->expires_at?->toIso8601String(),
             'deleted_at' => $item->deleted_at?->toIso8601String(),

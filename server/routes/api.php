@@ -25,23 +25,23 @@ Route::prefix('v1')->group(function () {
     ]));
 
     Route::get('/app/version', [AppVersionController::class, 'show'])
-        ->middleware('throttle:60,1')
+        ->middleware('throttle:60,1,api-app-version')
         ->name('api.app.version');
 
-    Route::middleware('throttle:10,1')->group(function () {
+    Route::middleware('throttle:10,1,api-auth')->group(function () {
         Route::post('/auth/register', [AuthController::class, 'register']);
         Route::post('/auth/login', [AuthController::class, 'login']);
         Route::post('/auth/two-factor', [TwoFactorController::class, 'verify']);
     });
 
     Route::post('/auth/two-factor/email', [TwoFactorController::class, 'sendEmail'])
-        ->middleware('throttle:3,1');
+        ->middleware('throttle:3,1,api-two-factor-email');
 
     Route::get('/avatars/{user:public_id}', [ProfileController::class, 'showAvatar'])
-        ->middleware('throttle:60,1')
+        ->middleware('throttle:60,1,api-avatars')
         ->name('api.avatars.show');
 
-    Route::middleware(['auth:sanctum', 'throttle:120,1'])->group(function () {
+    Route::middleware(['auth:sanctum', 'throttle:120,1,api-authenticated'])->group(function () {
         Route::get('/me', [AuthController::class, 'me']);
         Route::post('/auth/logout', [AuthController::class, 'logout']);
         Route::post('/me/avatar', [ProfileController::class, 'updateAvatar']);
@@ -63,8 +63,8 @@ Route::prefix('v1')->group(function () {
         Route::put('/keys', [KeyController::class, 'update']);
 
         Route::get('/vault-recovery/status', [VaultRecoveryController::class, 'status']);
-        Route::post('/vault-recovery/request', [VaultRecoveryController::class, 'requestCode'])->middleware('throttle:5,1');
-        Route::post('/vault-recovery/verify', [VaultRecoveryController::class, 'verifyCode'])->middleware('throttle:10,1');
+        Route::post('/vault-recovery/request', [VaultRecoveryController::class, 'requestCode'])->middleware('throttle:5,1,vault-recovery-request');
+        Route::post('/vault-recovery/verify', [VaultRecoveryController::class, 'verifyCode'])->middleware('throttle:10,1,vault-recovery-verify');
         Route::post('/vault-recovery/enable', [VaultRecoveryController::class, 'enable']);
         Route::delete('/vault-recovery', [VaultRecoveryController::class, 'disable']);
 
@@ -86,7 +86,8 @@ Route::prefix('v1')->group(function () {
         Route::post('/share-requests/{shareRequest}/decline', [ShareRequestController::class, 'decline']);
         Route::post('/share-requests/{shareRequest}/cancel', [ShareRequestController::class, 'cancel']);
 
-        Route::post('/pairing/join', [PairingController::class, 'join'])->middleware('throttle:10,1');
+        Route::post('/pairing/join', [PairingController::class, 'join'])->middleware('throttle:10,1,pairing-join');
+        Route::post('/pairing/claim', [PairingController::class, 'claim'])->middleware('throttle:10,1,pairing-claim');
         Route::get('/pairing/{session}', [PairingController::class, 'androidShow']);
 
         Route::post('/blobs', [BlobController::class, 'store']);

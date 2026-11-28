@@ -4,6 +4,7 @@ import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
@@ -171,6 +172,15 @@ object ApiClient {
         return JSONObject(response).getJSONObject("data").getString("id")
     }
 
+    fun claimPairing(token: String, sessionId: String, secret: String, deviceName: String): String {
+        val body = JSONObject()
+            .put("session", sessionId)
+            .put("secret", secret)
+            .put("device_name", deviceName)
+        val response = request("POST", "/pairing/claim", token, body.toString().toByteArray(), "application/json")
+        return JSONObject(response).getJSONObject("data").getString("encrypted_master_key")
+    }
+
     fun pollPairing(token: String, sessionId: String): JSONObject {
         val response = request("GET", "/pairing/$sessionId", token, null, null)
         return JSONObject(response).getJSONObject("data")
@@ -265,6 +275,39 @@ object ApiClient {
         }
 
         return connection.inputStream.use { it.readBytes() }
+    }
+
+    /**
+     * Descarga un blob cifrado directamente a disco para no cargar archivos
+     * grandes completos en memoria. El archivo definitivo solo aparece
+     * cuando la descarga terminó correctamente.
+     */
+    fun downloadBlobToFile(token: String, id: String, destination: File): Long {
+        val partial = File(destination.parentFile, "${destination.name}.part")
+        val connection = openConnection("GET", "/blobs/$id", token)
+        val status = connection.responseCode
+
+        if (status !in 200..299) {
+            val error = connection.errorStream?.readBytes()?.toString(Charsets.UTF_8)
+            throw ApiException(status, error ?: "No se pudo descargar el archivo.")
+        }
+
+        try {
+            val written = connection.inputStream.use { input ->
+                partial.outputStream().use { output -> input.copyTo(output) }
+            }
+            if (destination.exists()) {
+                destination.delete()
+            }
+            if (!partial.renameTo(destination)) {
+                partial.copyTo(destination, overwrite = true)
+                partial.delete()
+            }
+            return written
+        } finally {
+            partial.delete()
+            connection.disconnect()
+        }
     }
 
     fun deleteItem(token: String, id: String) {
@@ -417,13 +460,14 @@ object ApiClient {
         pinSalt: String,
         opsLimit: Long,
         memLimit: Long,
+        name: String,
     ): String {
         val params = JSONObject()
             .put("ops_limit", opsLimit)
             .put("mem_limit", memLimit)
             .put("algorithm", "argon2id13")
         val body = JSONObject()
-            .put("name", "Tablet Android")
+            .put("name", name)
             .put("platform", "android")
             .put("public_key", publicKey)
             .put("wrapped_master_key", wrappedMasterKey)

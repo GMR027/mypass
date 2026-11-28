@@ -95,6 +95,7 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
@@ -129,6 +130,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -173,6 +175,7 @@ class MainActivity : FragmentActivity() {
         viewModel.queueShortcut(intent?.action)
         viewModel.queueOpenItem(intent?.getStringExtra("item_id"))
         viewModel.addSharedUris(intent.sharedUris())
+        intent?.data?.let { uri -> viewModel.handlePairingLink(uri.toString()) }
         if (!allowScreenCapture) {
             window.setFlags(
                 WindowManager.LayoutParams.FLAG_SECURE,
@@ -301,6 +304,7 @@ class MainActivity : FragmentActivity() {
         viewModel.queueShortcut(intent.action)
         viewModel.queueOpenItem(intent.getStringExtra("item_id"))
         viewModel.addSharedUris(intent.sharedUris())
+        intent.data?.let { uri -> viewModel.handlePairingLink(uri.toString()) }
     }
 
     override fun onStart() {
@@ -971,6 +975,10 @@ private fun RecoverVaultScreen(state: UiState, viewModel: MainViewModel) {
 @Composable
 private fun PairScreen(state: UiState, viewModel: MainViewModel) {
     var code by remember { mutableStateOf("") }
+    var showCode by remember { mutableStateOf(false) }
+    val clipboard = LocalClipboardManager.current
+    val emptyLink = stringResource(R.string.pairing_link_empty)
+    val pasteButton = stringResource(R.string.pairing_paste_button)
 
     AuthShell {
         AuthCard(
@@ -979,19 +987,68 @@ private fun PairScreen(state: UiState, viewModel: MainViewModel) {
             subtitle = stringResource(R.string.pairing_hint),
             state = state,
         ) {
-            MpTextField(
-                value = code,
-                onValueChange = { value -> code = value.filter(Char::isDigit).take(6) },
-                label = stringResource(R.string.six_digit_code),
-                keyboardType = KeyboardType.Number,
-            )
-            MpButton(
-                text = stringResource(R.string.connect_phone),
-                onClick = { viewModel.joinPairing(code) },
-                enabled = !state.busy && code.length == 6,
-                loading = state.busy,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            if (state.pairingWaiting) {
+                MpCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(
+                            text = stringResource(R.string.pairing_waiting),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MpColors.OnSurfaceVariant,
+                        )
+                        MpButton(
+                            text = stringResource(R.string.pairing_cancel_wait),
+                            onClick = viewModel::cancelPairing,
+                            variant = MpButtonVariant.Secondary,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            } else {
+                MpButton(
+                    text = stringResource(R.string.pairing_scan_button),
+                    onClick = viewModel::openPairingScanner,
+                    enabled = !state.busy,
+                    loading = state.busy,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                MpButton(
+                    text = pasteButton,
+                    onClick = {
+                        val text = clipboard.getText()?.text?.trim().orEmpty()
+                        if (text.isBlank()) {
+                            viewModel.showError(emptyLink)
+                        } else {
+                            viewModel.claimPairingLink(text)
+                        }
+                    },
+                    variant = MpButtonVariant.Secondary,
+                    enabled = !state.busy,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                MpTextButton(
+                    text = stringResource(
+                        if (showCode) R.string.pairing_code_hide else R.string.pairing_code_toggle,
+                    ),
+                    onClick = { showCode = !showCode },
+                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                )
+                if (showCode) {
+                    MpTextField(
+                        value = code,
+                        onValueChange = { value -> code = value.filter(Char::isDigit).take(6) },
+                        label = stringResource(R.string.six_digit_code),
+                        keyboardType = KeyboardType.Number,
+                    )
+                    MpButton(
+                        text = stringResource(R.string.connect_phone),
+                        onClick = { viewModel.joinPairing(code) },
+                        enabled = !state.busy && code.length == 6,
+                        loading = state.busy,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+
             if (state.recoveryEnabled) {
                 MpButton(
                     text = stringResource(R.string.recover_vault_with_email),
@@ -1728,6 +1785,9 @@ private fun DocumentHeader(item: UiItem, shared: Boolean = false) {
                 if (item.pendingUpload) {
                     MpBadge(stringResource(R.string.pending_upload), MpBadgeTone.Warning)
                 }
+                if (item.blobId != null && !item.isOfflineAvailable) {
+                    MpBadge(stringResource(R.string.offline_online_only), MpBadgeTone.Neutral)
+                }
                 if (expiry != null) {
                     val expired = item.expiresAt?.let { value ->
                         runCatching { LocalDate.parse(value.take(10)).isBefore(LocalDate.now()) }
@@ -2112,6 +2172,7 @@ private fun SettingsScreen(state: UiState, viewModel: MainViewModel) {
     val currentLanguage = LocalConfiguration.current.locales[0]?.language.orEmpty()
     val biometricAvailable = activity != null && BiometricUnlock.isAvailable(context)
     var showPinDialog by remember { mutableStateOf(false) }
+    var showOfflineFreeDialog by remember { mutableStateOf(false) }
     val avatarPhoto = rememberAvatarBitmap(state.avatarPath, state.avatarVersion)
     val hasAvatar = state.avatarUrl.isNotBlank() || state.avatarPath != null
     val avatarPicker = rememberLauncherForActivityResult(
@@ -2129,6 +2190,20 @@ private fun SettingsScreen(state: UiState, viewModel: MainViewModel) {
                 viewModel.changePin(current, next, confirmation)
                 showPinDialog = false
             },
+        )
+    }
+
+    if (showOfflineFreeDialog) {
+        ConfirmDialog(
+            title = stringResource(R.string.offline_free_title),
+            message = stringResource(R.string.offline_free_message),
+            confirmLabel = stringResource(R.string.offline_free_confirm),
+            onConfirm = {
+                showOfflineFreeDialog = false
+                viewModel.clearOfflineFiles()
+            },
+            onDismiss = { showOfflineFreeDialog = false },
+            icon = Icons.Filled.Delete,
         )
     }
 
@@ -2459,6 +2534,106 @@ private fun SettingsScreen(state: UiState, viewModel: MainViewModel) {
 
             item {
                 MpCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        MpSwitchRow(
+                            title = stringResource(R.string.offline_title),
+                            subtitle = stringResource(R.string.offline_help),
+                            checked = state.offlineMode,
+                            onCheckedChange = viewModel::setOfflineMode,
+                        )
+
+                        if (state.offlineMode) {
+                            val statusText = when (state.offlineStatus) {
+                                OfflineStatus.Preparing -> stringResource(
+                                    R.string.offline_preparing,
+                                    state.offlineDownloaded,
+                                    state.offlineTotal,
+                                )
+                                OfflineStatus.Ready -> stringResource(
+                                    R.string.offline_ready,
+                                    state.offlineDownloaded,
+                                    formatOfflineSize(state.offlineBytes),
+                                )
+                                OfflineStatus.Partial -> stringResource(
+                                    R.string.offline_partial,
+                                    state.offlineDownloaded,
+                                    state.offlineTotal,
+                                )
+                                OfflineStatus.Idle -> stringResource(R.string.offline_idle)
+                                OfflineStatus.Disabled -> stringResource(R.string.offline_disabled)
+                            }
+
+                            Text(
+                                text = statusText,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MpColors.OnSurfaceVariant,
+                            )
+
+                            if (state.offlineStatus == OfflineStatus.Preparing) {
+                                val progress = if (state.offlineTotal > 0) {
+                                    state.offlineDownloaded.toFloat() / state.offlineTotal
+                                } else {
+                                    0f
+                                }
+                                LinearProgressIndicator(
+                                    progress = { progress },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    color = MpColors.Primary,
+                                    trackColor = MpColors.PrimaryFixed,
+                                )
+                            }
+
+                            state.offlineError?.let { message ->
+                                Text(
+                                    text = message,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MpColors.Error,
+                                )
+                            }
+
+                            state.offlineLastSync?.let { lastSync ->
+                                Text(
+                                    text = stringResource(
+                                        R.string.offline_updated,
+                                        formatOfflineDate(lastSync),
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MpColors.OnSurfaceVariant,
+                                )
+                            }
+
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                MpButton(
+                                    text = stringResource(R.string.offline_update_copy),
+                                    onClick = viewModel::prepareOfflineCopy,
+                                    variant = MpButtonVariant.Secondary,
+                                    compact = true,
+                                    enabled = !state.busy && state.isOnline,
+                                )
+                                MpButton(
+                                    text = stringResource(R.string.offline_free_space),
+                                    onClick = { showOfflineFreeDialog = true },
+                                    variant = MpButtonVariant.Quiet,
+                                    compact = true,
+                                    enabled = state.offlineBytes > 0,
+                                )
+                            }
+                        } else {
+                            Text(
+                                text = stringResource(R.string.offline_disabled),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MpColors.OnSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+
+            item {
+                MpCard(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -2697,6 +2872,32 @@ private fun rememberAvatarBitmap(path: String?, version: Long): Bitmap? =
         }
     }
 
+private fun formatOfflineSize(bytes: Long): String {
+    return when {
+        bytes >= 1024L * 1024L * 1024L -> String.format(
+            Locale.getDefault(),
+            "%.1f GB",
+            bytes / 1024.0 / 1024.0 / 1024.0,
+        )
+        bytes >= 1024L * 1024L -> String.format(
+            Locale.getDefault(),
+            "%.1f MB",
+            bytes / 1024.0 / 1024.0,
+        )
+        bytes >= 1024L -> String.format(Locale.getDefault(), "%.0f KB", bytes / 1024.0)
+        else -> "$bytes B"
+    }
+}
+
+private fun formatOfflineDate(value: String): String {
+    return runCatching {
+        val instant = java.time.Instant.parse(value)
+        java.time.format.DateTimeFormatter.ofPattern("d MMM, HH:mm", Locale.getDefault())
+            .withZone(java.time.ZoneId.systemDefault())
+            .format(instant)
+    }.getOrDefault(value)
+}
+
 @Composable
 internal fun MpTopBar(
     state: UiState,
@@ -2797,6 +2998,19 @@ internal fun MpTopBar(
                         accountMenuOpen = false
                         onLogout()
                     },
+                )
+            }
+        }
+        if (!state.isOnline) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = MpColors.PrimaryFixed,
+            ) {
+                Text(
+                    text = stringResource(R.string.offline_banner),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MpColors.Primary,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
                 )
             }
         }

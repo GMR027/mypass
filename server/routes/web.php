@@ -27,7 +27,7 @@ Route::get('/', function () {
 Route::get('/language/{locale}', [LanguageController::class, 'switch'])->name('language.switch');
 
 Route::get('/downloads/mypass.apk', [AppDownloadController::class, 'android'])
-    ->middleware('throttle:60,1')
+    ->middleware('throttle:60,1,web-app-download')
     ->name('app.download');
 
 Route::view('/privacy', 'legal.privacy')->name('legal.privacy');
@@ -146,11 +146,14 @@ Route::middleware(['auth', 'verified', 'email-2fa'])->group(function () {
     Route::post('/api/web/share-requests/{shareRequest}/cancel', [ShareRequestController::class, 'cancel'])->name('web.share-requests.cancel');
 
     Route::post('/api/web/pairing', [PairingController::class, 'create'])->name('web.pairing.create');
+    Route::post('/api/web/pairing/handoff', [PairingController::class, 'createHandoff'])
+        ->middleware('throttle:10,1,web-pairing-handoff')
+        ->name('web.pairing.handoff');
     Route::get('/api/web/pairing/{session}', [PairingController::class, 'show'])->name('web.pairing.show');
     Route::post('/api/web/pairing/{session}/approve', [PairingController::class, 'approve'])->name('web.pairing.approve');
 });
 
-Route::middleware('throttle:10,1')->group(function () {
+Route::middleware('throttle:10,1,web-email-two-factor')->group(function () {
     Route::get('/email-two-factor', [SecurityController::class, 'showEmailChallenge'])
         ->name('email-two-factor.challenge');
     Route::post('/email-two-factor/send', [SecurityController::class, 'sendEmailCode'])

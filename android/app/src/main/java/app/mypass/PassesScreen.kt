@@ -55,6 +55,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -157,6 +158,56 @@ fun HomeScreen(state: UiState, viewModel: MainViewModel) {
             }
 
             item { MpStatusBanner(state.status, state.error) }
+
+            if (state.offlineMode &&
+                state.offlineTotal > 0 &&
+                state.offlineDownloaded < state.offlineTotal
+            ) {
+                item {
+                    MpCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                text = stringResource(
+                                    if (state.offlineStatus == OfflineStatus.Preparing) {
+                                        R.string.offline_home_title
+                                    } else {
+                                        R.string.offline_home_pending_title
+                                    },
+                                ),
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                            Text(
+                                text = stringResource(
+                                    R.string.offline_home_progress,
+                                    state.offlineDownloaded,
+                                    state.offlineTotal,
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MpColors.OnSurfaceVariant,
+                            )
+                            if (state.offlineStatus == OfflineStatus.Preparing) {
+                                val progress = if (state.offlineTotal > 0) {
+                                    state.offlineDownloaded.toFloat() / state.offlineTotal
+                                } else {
+                                    0f
+                                }
+                                LinearProgressIndicator(
+                                    progress = { progress },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    color = MpColors.Primary,
+                                    trackColor = MpColors.PrimaryFixed,
+                                )
+                            }
+                            MpButton(
+                                text = stringResource(R.string.offline_home_settings),
+                                onClick = viewModel::openSettings,
+                                variant = MpButtonVariant.Quiet,
+                                compact = true,
+                            )
+                        }
+                    }
+                }
+            }
 
             item {
                 MpCard(

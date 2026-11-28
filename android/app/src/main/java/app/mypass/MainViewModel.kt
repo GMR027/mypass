@@ -11,6 +11,7 @@ import android.graphics.RectF
 import android.graphics.pdf.PdfDocument
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
+import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import android.util.Base64
@@ -38,8 +39,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -50,6 +54,14 @@ private const val MAX_AVATAR_SOURCE_BYTES = 20 * 1024 * 1024
 private const val MAX_AVATAR_UPLOAD_BYTES = 4 * 1024 * 1024
 private const val MAX_AVATAR_EDGE_PX = 512
 private const val UPDATE_CHECK_INTERVAL_MS = 15L * 60L * 1000L
+
+enum class OfflineStatus {
+    Idle,
+    Preparing,
+    Ready,
+    Partial,
+    Disabled,
+}
 
 enum class Screen {
     Loading,
@@ -446,7 +458,11 @@ data class UiItem(
     val medical: UiMedicalCard? = null,
     val insurance: UiInsurance? = null,
     val metadataJson: JSONObject? = null,
-)
+    val blobSize: Long? = null,
+) {
+    val isOfflineAvailable: Boolean
+        get() = blobId == null || localPath != null
+}
 
 data class UiState(
     val screen: Screen = Screen.Loading,
@@ -478,6 +494,15 @@ data class UiState(
     val twoFactorMethods: List<String> = emptyList(),
     val simpleMode: Boolean = false,
     val easyMode: Boolean = false,
+    val isOnline: Boolean = true,
+    val offlineMode: Boolean = true,
+    val offlineStatus: OfflineStatus = OfflineStatus.Idle,
+    val offlineDownloaded: Int = 0,
+    val offlineTotal: Int = 0,
+    val offlineBytes: Long = 0L,
+    val offlineLastSync: String? = null,
+    val offlineError: String? = null,
+    val pairingWaiting: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.System,
     val ageGroup: String = "unknown",
     val birthDate: String = "",
@@ -493,6 +518,7 @@ data class UiState(
     val insuranceDraft: InsuranceDraft? = null,
     val scanForPass: Boolean = false,
     val scanForTotp: Boolean = false,
+    val scanForPairing: Boolean = false,
     val scanSourcePath: String? = null,
     val updateState: UpdateState = UpdateState.Idle,
     val dismissedUpdateCode: Int = 0,
@@ -514,6 +540,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val store = VaultStore(application)
     private val updateStore = UpdateStore(application)
     private val notificationStore = NotificationStore(application)
+    private val networkMonitor = NetworkMonitor(application)
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state.asStateFlow()
 
@@ -523,9 +550,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var pairingPublicKey: String? = null
     private var pollJob: Job? = null
     private var updateJob: Job? = null
+    private var offlineJob: Job? = null
+    private val offlineMutex = Mutex()
     private var viewerFile: File? = null
     private var identityPublicKey: ByteArray? = null
     private var identityPrivateKey: ByteArray? = null
+    private var pendingPairingLink: String? = null
+    private var pendingDeviceName: String? = null
+    private var lastOnlineState = true
 
     init {
         val cachedAvatar = avatarCacheFile().takeIf { it.exists() }
@@ -559,6 +591,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             },
             simpleMode = store.simpleMode(),
             easyMode = store.easyMode(),
+            isOnline = networkMonitor.isCurrentlyOnline(),
+            offlineMode = store.offlineMode(),
+            offlineLastSync = store.offlineLastSync(),
             themeMode = store.themeMode(),
             ageGroup = store.ageGroup(),
             birthDate = store.birthDate(),
@@ -575,7 +610,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             expiryReadIds = notificationStore.readExpiryIds(),
         )
 
+        lastOnlineState = _state.value.isOnline
         refreshRecoveryStatus()
+        updateOfflineStats()
+
+        viewModelScope.launch {
+            networkMonitor.isOnline.collectLatest { online ->
+                val wasOnline = lastOnlineState
+                lastOnlineState = online
+                _state.value = _state.value.copy(isOnline = online)
+
+                if (online && !wasOnline && masterKey != null && !_state.value.busy) {
+                    sync()
+                }
+            }
+        }
+    }
+
+    override fun onCleared() {
+        networkMonitor.close()
+        offlineJob?.cancel()
+        super.onCleared()
     }
 
     fun refreshRecoveryStatus() {
@@ -682,6 +737,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             biometricEnabled = store.biometricEnabled(),
                         )
                     }
+                    withContext(Dispatchers.Main) {
+                        processPendingPairingLink()
+                    }
                     refreshRecoveryStatus()
                     refreshAvatar(avatarUrl)
                 }
@@ -760,6 +818,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             biometricEnabled = store.biometricEnabled(),
                         )
                     }
+                    withContext(Dispatchers.Main) {
+                        processPendingPairingLink()
+                    }
                     refreshRecoveryStatus()
                     refreshAvatar(avatarUrl)
                 }
@@ -826,7 +887,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
-        pollJob?.cancel()
+        if (!networkMonitor.isCurrentlyOnline()) {
+            _state.value = _state.value.copy(error = text(R.string.error_pairing_needs_connection))
+            return
+        }
+
+        if (_state.value.pairingWaiting) {
+            return
+        }
+
         _state.value = _state.value.copy(busy = true, error = null, status = text(R.string.status_connecting))
 
         viewModelScope.launch(Dispatchers.IO) {
@@ -836,12 +905,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val keyPair = generator.generateKeyPair()
                 pairingPrivateKey = keyPair.private
                 pairingPublicKey = Base64.encodeToString(keyPair.public.encoded, Base64.NO_WRAP)
+                pendingDeviceName = deviceName()
 
-                ApiClient.joinPairing(token, code.trim(), pairingPublicKey!!, "Xiaomi Pad 6")
+                ApiClient.joinPairing(token, code.trim(), pairingPublicKey!!, deviceName())
             }.onSuccess { sessionId ->
                 withContext(Dispatchers.Main) {
                     _state.value = _state.value.copy(
                         busy = false,
+                        pairingWaiting = true,
                         status = text(R.string.status_waiting_authorization),
                     )
                 }
@@ -850,6 +921,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 withContext(Dispatchers.Main) {
                     _state.value = _state.value.copy(
                         busy = false,
+                        pairingWaiting = false,
                         status = null,
                         error = error.message ?: text(R.string.error_connect),
                     )
@@ -858,12 +930,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun cancelPairing() {
+        pollJob?.cancel()
+        pollJob = null
+        _state.value = _state.value.copy(
+            pairingWaiting = false,
+            busy = false,
+            status = null,
+            error = null,
+        )
+    }
+
     private fun pollPairing(token: String, sessionId: String) {
         pollJob?.cancel()
         pollJob = viewModelScope.launch(Dispatchers.IO) {
             var attempts = 0
 
-            while (isActive && attempts < 150) {
+            while (isActive && attempts < 300) {
                 attempts += 1
                 runCatching { ApiClient.pollPairing(token, sessionId) }
                     .onSuccess { data ->
@@ -886,6 +969,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                 withContext(Dispatchers.Main) {
                                     _state.value = _state.value.copy(
                                         screen = Screen.PinSetup,
+                                        busy = false,
+                                        pairingWaiting = false,
                                         status = text(R.string.status_phone_authorized),
                                     )
                                 }
@@ -895,6 +980,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             "expired" -> {
                                 withContext(Dispatchers.Main) {
                                     _state.value = _state.value.copy(
+                                        busy = false,
+                                        pairingWaiting = false,
                                         status = null,
                                         error = text(R.string.error_code_expired),
                                     )
@@ -906,6 +993,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     .onFailure { error ->
                         withContext(Dispatchers.Main) {
                             _state.value = _state.value.copy(
+                                busy = false,
+                                pairingWaiting = false,
                                 status = null,
                                 error = error.message ?: text(R.string.error_check_connection),
                             )
@@ -918,10 +1007,233 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
             withContext(Dispatchers.Main) {
                 _state.value = _state.value.copy(
+                    busy = false,
+                    pairingWaiting = false,
                     status = null,
                     error = text(R.string.error_pairing_timeout),
                 )
             }
+        }
+    }
+
+    fun handlePairingLink(raw: String?) {
+        val link = raw?.trim().orEmpty()
+        if (link.isBlank()) {
+            return
+        }
+
+        if (store.hasVault()) {
+            _state.value = _state.value.copy(error = text(R.string.error_pairing_vault_exists))
+            return
+        }
+
+        if (store.token() == null) {
+            pendingPairingLink = link
+            _state.value = _state.value.copy(
+                screen = Screen.Login,
+                status = text(R.string.status_pairing_login),
+                error = null,
+            )
+            return
+        }
+
+        claimPairingLink(link)
+    }
+
+    fun openPairingScanner() {
+        _state.value = _state.value.copy(
+            screen = Screen.Scan,
+            error = null,
+            status = null,
+            scanForPass = false,
+            scanForTotp = false,
+            scanForPairing = true,
+        )
+    }
+
+    fun claimPairingLink(raw: String) {
+        val link = raw.trim()
+        if (link.isBlank()) {
+            _state.value = _state.value.copy(error = text(R.string.error_pairing_link_invalid))
+            return
+        }
+
+        if (store.hasVault()) {
+            _state.value = _state.value.copy(error = text(R.string.error_pairing_vault_exists))
+            return
+        }
+
+        val token = store.token()
+        if (token == null) {
+            pendingPairingLink = link
+            _state.value = _state.value.copy(
+                screen = Screen.Login,
+                status = text(R.string.status_pairing_login),
+                error = null,
+            )
+            return
+        }
+
+        val parsed = parsePairingLink(link)
+        if (parsed == null) {
+            _state.value = _state.value.copy(error = text(R.string.error_pairing_link_invalid))
+            return
+        }
+
+        if (!networkMonitor.isCurrentlyOnline()) {
+            _state.value = _state.value.copy(error = text(R.string.error_pairing_needs_connection))
+            return
+        }
+
+        if (_state.value.busy) {
+            return
+        }
+
+        val (sessionId, secretToken) = parsed
+        _state.value = _state.value.copy(
+            screen = Screen.Pair,
+            busy = true,
+            status = text(R.string.status_connecting),
+            error = null,
+        )
+
+        viewModelScope.launch(Dispatchers.IO) {
+            var secret: ByteArray? = null
+
+            val result = runCatching {
+                secret = Base64.decode(
+                    secretToken,
+                    Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING,
+                )
+                val secretBytes = secret ?: error(text(R.string.error_pairing_link_invalid))
+                check(secretBytes.size == Crypto.KEY_BYTES) {
+                    text(R.string.error_pairing_link_invalid)
+                }
+
+                val generator = KeyPairGenerator.getInstance("RSA")
+                generator.initialize(RSAKeyGenParameterSpec(2048, RSAKeyGenParameterSpec.F4))
+                val keyPair = generator.generateKeyPair()
+                pairingPrivateKey = null
+                pairingPublicKey = Base64.encodeToString(keyPair.public.encoded, Base64.NO_WRAP)
+                pendingDeviceName = deviceName()
+
+                val encrypted = ApiClient.claimPairing(
+                    token = token,
+                    sessionId = sessionId,
+                    secret = secretToken,
+                    deviceName = deviceName(),
+                )
+                val sealed = Base64.decode(encrypted, Base64.NO_WRAP)
+                val key = Crypto.open(secretBytes, sealed)
+                check(key.size == Crypto.KEY_BYTES) {
+                    text(R.string.error_pairing_link_invalid)
+                }
+                key
+            }
+
+            secret?.let { Crypto.memzero(it) }
+
+            result.onSuccess { key ->
+                pendingMasterKey = key
+                withContext(Dispatchers.Main) {
+                    _state.value = _state.value.copy(
+                        screen = Screen.PinSetup,
+                        busy = false,
+                        pairingWaiting = false,
+                        status = text(R.string.status_phone_authorized),
+                        error = null,
+                    )
+                }
+            }.onFailure { error ->
+                withContext(Dispatchers.Main) {
+                    _state.value = _state.value.copy(
+                        screen = Screen.Pair,
+                        busy = false,
+                        pairingWaiting = false,
+                        status = null,
+                        error = error.message ?: text(R.string.error_pairing_link),
+                    )
+                }
+            }
+        }
+    }
+
+    private fun parsePairingLink(raw: String): Pair<String, String>? {
+        val uri = runCatching { Uri.parse(raw) }.getOrNull() ?: return null
+        if (!uri.scheme.equals("mypass", ignoreCase = true) ||
+            !uri.host.equals("pair", ignoreCase = true)
+        ) {
+            return null
+        }
+        if (uri.getQueryParameter("v") != "1") {
+            return null
+        }
+
+        val session = uri.getQueryParameter("s")?.trim().orEmpty()
+        val secret = uri.getQueryParameter("k")?.trim().orEmpty()
+        val uuid = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+        val token = Regex("^[A-Za-z0-9_-]{20,100}$")
+
+        if (!uuid.matches(session) || !token.matches(secret)) {
+            return null
+        }
+
+        return session to secret
+    }
+
+    private fun claimPairingFromQr(photo: File) {
+        _state.value = _state.value.copy(
+            busy = true,
+            status = text(R.string.status_reading_pairing_qr),
+            error = null,
+        )
+
+        viewModelScope.launch(Dispatchers.IO) {
+            val decoded = runCatching {
+                val bitmap = decodeSampledBitmap(photo, 1800)
+                Barcode.decode(bitmap)?.text ?: error(text(R.string.error_pairing_qr_not_found))
+            }
+
+            photo.delete()
+
+            withContext(Dispatchers.Main) {
+                _state.value = _state.value.copy(
+                    busy = false,
+                    status = null,
+                    scanForPairing = false,
+                    screen = Screen.Pair,
+                )
+
+                decoded.onSuccess { link ->
+                    claimPairingLink(link)
+                }.onFailure { error ->
+                    _state.value = _state.value.copy(
+                        error = error.message ?: text(R.string.error_pairing_qr_not_found),
+                    )
+                }
+            }
+        }
+    }
+
+    private fun processPendingPairingLink() {
+        val pending = pendingPairingLink ?: return
+        if (store.hasVault()) {
+            pendingPairingLink = null
+            return
+        }
+
+        pendingPairingLink = null
+        claimPairingLink(pending)
+    }
+
+    private fun deviceName(): String {
+        val manufacturer = Build.MANUFACTURER?.trim().orEmpty()
+        val model = Build.MODEL?.trim().orEmpty()
+
+        return when {
+            model.isBlank() -> "Android"
+            manufacturer.isBlank() || model.startsWith(manufacturer, ignoreCase = true) -> model
+            else -> "$manufacturer $model".replaceFirstChar { it.uppercase() }
         }
     }
 
@@ -984,6 +1296,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                     saltBase64,
                                     Crypto.PIN_OPS,
                                     Crypto.PIN_MEM,
+                                    pendingDeviceName ?: deviceName(),
                                 )
                                 store.saveServerDeviceId(serverDeviceId)
                             }
@@ -1038,6 +1351,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }.onSuccess { key ->
                 store.clearPinFailures()
                 masterKey = key
+                refreshItems(key)
+                updateOfflineStats()
                 withContext(Dispatchers.Main) {
                     _state.value = _state.value.copy(
                         screen = Screen.Home,
@@ -1089,6 +1404,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }.onSuccess { key ->
                 store.clearPinFailures()
                 masterKey = key
+                refreshItems(key)
+                updateOfflineStats()
                 withContext(Dispatchers.Main) {
                     _state.value = _state.value.copy(
                         screen = Screen.Home,
@@ -1268,6 +1585,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             medicalDraft = null,
             scanForPass = false,
             scanForTotp = false,
+            scanForPairing = false,
             scanSourcePath = null,
             status = null,
             error = null,
@@ -1275,10 +1593,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun logout() {
+        pollJob?.cancel()
+        pendingPairingLink = null
         lock()
         store.clearToken()
         AgendaReminders.cancelAll(getApplication())
-        _state.value = _state.value.copy(screen = Screen.Login)
+        _state.value = _state.value.copy(
+            screen = Screen.Login,
+            pairingWaiting = false,
+        )
     }
 
     fun sync() {
@@ -1286,34 +1609,265 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val token = store.token() ?: return
 
         viewModelScope.launch(Dispatchers.IO) {
-            runCatching {
-                checkDeviceAllowed(token)
-                loadAccountProfile(token)
-                refreshRecoveryStatus()
-                loadIdentityKeys(key, token)
-                processPendingActions(token)
-                uploadPending(key, token)
-                fetchServer(key, token)
+            if (!networkMonitor.isCurrentlyOnline()) {
                 refreshItems(key)
-                loadFamily(token)
-                loadNotifications(token)
-                Reminders.checkNow(getApplication())
-                FamilyNotifier.schedule(getApplication())
-                withContext(Dispatchers.Main) {
-                    checkForUpdates(manual = false)
-                }
-            }.onFailure { error ->
-                if (error.message == "Celular bloqueado.") {
-                    return@onFailure
-                }
-
+                updateOfflineStats()
                 withContext(Dispatchers.Main) {
                     _state.value = _state.value.copy(
-                        status = null,
-                        error = text(R.string.error_sync_connection, error.message ?: ""),
+                        isOnline = false,
+                        status = text(R.string.status_offline_local),
+                        error = null,
+                    )
+                }
+                return@launch
+            }
+
+            var partialError = false
+
+            try {
+                checkDeviceAllowed(token)
+            } catch (error: Exception) {
+                if (error.message == "Celular bloqueado.") {
+                    return@launch
+                }
+                partialError = true
+            }
+
+            runCatching { loadAccountProfile(token) }.onFailure { partialError = true }
+            refreshRecoveryStatus()
+            runCatching { loadIdentityKeys(key, token) }.onFailure { partialError = true }
+            runCatching { processPendingActions(token) }.onFailure { partialError = true }
+            runCatching { uploadPending(key, token) }.onFailure { partialError = true }
+            runCatching { fetchServer(token) }.onFailure { partialError = true }
+            refreshItems(key)
+
+            if (store.offlineMode()) {
+                runCatching { prefetchMissingBlobs(token) }.onFailure { partialError = true }
+            }
+
+            updateOfflineStats()
+            runCatching { loadFamily(token) }.onFailure { partialError = true }
+            runCatching { loadNotifications(token) }.onFailure { partialError = true }
+            runCatching { Reminders.checkNow(getApplication()) }
+            runCatching { FamilyNotifier.schedule(getApplication()) }
+
+            withContext(Dispatchers.Main) {
+                checkForUpdates(manual = false)
+                if (partialError) {
+                    _state.value = _state.value.copy(
+                        status = text(R.string.status_sync_partial),
+                        error = null,
+                    )
+                } else {
+                    _state.value = _state.value.copy(error = null)
+                }
+            }
+        }
+    }
+
+    fun setOfflineMode(enabled: Boolean) {
+        store.setOfflineMode(enabled)
+        _state.value = _state.value.copy(
+            offlineMode = enabled,
+            offlineStatus = if (enabled) OfflineStatus.Idle else OfflineStatus.Disabled,
+            offlineError = null,
+        )
+
+        if (enabled) {
+            prepareOfflineCopy()
+        } else {
+            offlineJob?.cancel()
+            updateOfflineStats()
+        }
+    }
+
+    fun prepareOfflineCopy() {
+        if (!store.offlineMode()) {
+            return
+        }
+
+        val token = store.token() ?: return
+
+        if (!networkMonitor.isCurrentlyOnline()) {
+            _state.value = _state.value.copy(
+                offlineStatus = OfflineStatus.Partial,
+                offlineError = text(R.string.offline_need_connection),
+            )
+            return
+        }
+
+        offlineJob?.cancel()
+        offlineJob = viewModelScope.launch(Dispatchers.IO) {
+            _state.value = _state.value.copy(
+                offlineStatus = OfflineStatus.Preparing,
+                offlineError = null,
+            )
+
+            val metadataError = runCatching { fetchServer(token) }.exceptionOrNull()
+            masterKey?.let { refreshItems(it) }
+            prefetchMissingBlobs(token)
+
+            if (metadataError != null) {
+                withContext(Dispatchers.Main) {
+                    _state.value = _state.value.copy(
+                        offlineError = metadataError.message ?: text(R.string.offline_prepare_failed),
                     )
                 }
             }
+
+            updateOfflineStats()
+        }
+    }
+
+    fun clearOfflineFiles() {
+        offlineJob?.cancel()
+        viewModelScope.launch(Dispatchers.IO) {
+            val freed = store.clearDownloadedFiles()
+            masterKey?.let { refreshItems(it) }
+            updateOfflineStats()
+            withContext(Dispatchers.Main) {
+                _state.value = _state.value.copy(
+                    offlineStatus = if (store.offlineMode()) OfflineStatus.Partial else OfflineStatus.Disabled,
+                    status = text(R.string.offline_space_freed, formatBytes(freed)),
+                    error = null,
+                )
+            }
+        }
+    }
+
+    private fun updateOfflineStats() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val items = store.allItems().filter { it.state != "trashed" }
+            val withBlob = items.filter { it.blobId != null && it.state != "transferred" }
+            val downloaded = withBlob.count { item ->
+                item.localPath?.let { File(it).exists() } == true
+            }
+            val bytes = store.vaultSizeBytes()
+            val lastSync = store.offlineLastSync()
+            val enabled = store.offlineMode()
+            val status = when {
+                !enabled -> OfflineStatus.Disabled
+                withBlob.isEmpty() || downloaded >= withBlob.size -> OfflineStatus.Ready
+                downloaded > 0 -> OfflineStatus.Partial
+                else -> OfflineStatus.Idle
+            }
+
+            withContext(Dispatchers.Main) {
+                val currentStatus = _state.value.offlineStatus
+                val nextStatus = if (currentStatus == OfflineStatus.Preparing) {
+                    OfflineStatus.Preparing
+                } else if (_state.value.offlineError != null && status != OfflineStatus.Ready) {
+                    OfflineStatus.Partial
+                } else {
+                    status
+                }
+
+                _state.value = _state.value.copy(
+                    offlineMode = enabled,
+                    offlineStatus = nextStatus,
+                    offlineDownloaded = downloaded,
+                    offlineTotal = withBlob.size,
+                    offlineBytes = bytes,
+                    offlineLastSync = lastSync,
+                )
+            }
+        }
+    }
+
+    private suspend fun prefetchMissingBlobs(token: String): Unit = offlineMutex.withLock {
+        val items = store.allItems()
+            .filter { it.state != "trashed" && it.state != "transferred" && it.blobId != null }
+        val total = items.size
+
+        if (total == 0) {
+            store.setOfflineLastSync(VaultStore.now())
+            withContext(Dispatchers.Main) {
+                _state.value = _state.value.copy(
+                    offlineStatus = OfflineStatus.Ready,
+                    offlineDownloaded = 0,
+                    offlineTotal = 0,
+                    offlineError = null,
+                )
+            }
+            return
+        }
+
+        var downloaded = items.count { item ->
+            item.localPath?.let { File(it).exists() } == true
+        }
+        var failed = 0
+        var unauthorized = false
+
+        withContext(Dispatchers.Main) {
+            _state.value = _state.value.copy(
+                offlineStatus = OfflineStatus.Preparing,
+                offlineDownloaded = downloaded,
+                offlineTotal = total,
+                offlineError = null,
+            )
+        }
+
+        for (item in items) {
+            if (!store.offlineMode()) {
+                break
+            }
+
+            if (item.localPath?.let { File(it).exists() } == true) {
+                continue
+            }
+
+            if (!networkMonitor.isCurrentlyOnline()) {
+                failed += 1
+                break
+            }
+
+            val blobId = item.blobId ?: continue
+            val destination = store.vaultFile(item.id)
+            val result = runCatching {
+                ApiClient.downloadBlobToFile(token, blobId, destination)
+            }
+
+            result.onSuccess {
+                store.setLocalPath(item.id, destination.absolutePath)
+                downloaded += 1
+                withContext(Dispatchers.Main) {
+                    markItemAvailable(item.id, destination.absolutePath)
+                    _state.value = _state.value.copy(offlineDownloaded = downloaded)
+                }
+            }.onFailure { error ->
+                failed += 1
+                if (error is ApiException && error.statusCode == 401) {
+                    unauthorized = true
+                }
+            }
+
+            if (unauthorized) {
+                break
+            }
+
+            if (failed > 0 && !networkMonitor.isCurrentlyOnline()) {
+                break
+            }
+        }
+
+        store.setOfflineLastSync(VaultStore.now())
+        val ready = downloaded >= total
+
+        withContext(Dispatchers.Main) {
+            _state.value = _state.value.copy(
+                offlineStatus = if (ready) OfflineStatus.Ready else OfflineStatus.Partial,
+                offlineDownloaded = downloaded,
+                offlineTotal = total,
+                offlineError = if (failed > 0) text(R.string.offline_some_files_failed) else null,
+            )
+        }
+    }
+
+    private fun formatBytes(bytes: Long): String {
+        return when {
+            bytes >= 1024L * 1024L -> String.format(Locale.getDefault(), "%.1f MB", bytes / 1024.0 / 1024.0)
+            bytes >= 1024L -> String.format(Locale.getDefault(), "%.0f KB", bytes / 1024.0)
+            else -> "$bytes B"
         }
     }
 
@@ -2613,6 +3167,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             status = null,
             scanForPass = forPass,
             scanForTotp = false,
+            scanForPairing = false,
         )
     }
 
@@ -2623,11 +3178,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             status = null,
             scanForPass = false,
             scanForTotp = true,
+            scanForPairing = false,
         )
     }
 
     fun backFromScan() {
         val target = when {
+            _state.value.scanForPairing -> Screen.Pair
             _state.value.scanForTotp -> if (_state.value.credentialDraft == null) Screen.Credentials else Screen.CredentialEditor
             _state.value.scanForPass -> Screen.Passes
             else -> Screen.Vault
@@ -2638,6 +3195,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             status = null,
             scanForPass = false,
             scanForTotp = false,
+            scanForPairing = false,
         )
     }
 
@@ -3265,7 +3823,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
+    private fun requireOnlineForEdit(itemId: String? = null): Boolean {
+        if (networkMonitor.isCurrentlyOnline()) {
+            return true
+        }
+
+        if (itemId != null && store.findItem(itemId)?.pendingUpload == true) {
+            return true
+        }
+
+        _state.value = _state.value.copy(
+            busy = false,
+            status = null,
+            error = text(R.string.error_edit_needs_connection),
+        )
+        return false
+    }
+
     fun savePass(draft: PassDraft) {
+        if (!draft.isNew && !requireOnlineForEdit(draft.itemId)) {
+            return
+        }
+
         val key = masterKey ?: return
         val token = store.token()
         val id = draft.itemId ?: store.newItemId()
@@ -3391,6 +3970,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun saveCredential(draft: CredentialDraft) {
+        if (!draft.isNew && !requireOnlineForEdit(draft.itemId)) {
+            return
+        }
+
         val key = masterKey ?: return
         val token = store.token()
         val id = draft.itemId ?: store.newItemId()
@@ -3586,6 +4169,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun toggleCredentialFavorite(item: UiItem) {
+        if (!requireOnlineForEdit(item.id)) {
+            return
+        }
+
         val credential = item.credential ?: return
         val key = masterKey ?: return
         val token = store.token() ?: return
@@ -3625,6 +4212,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun saveMedicalCard(draft: MedicalDraft) {
+        if (!draft.isNew && !requireOnlineForEdit(draft.itemId)) {
+            return
+        }
+
         val key = masterKey ?: return
         val token = store.token()
         val id = draft.itemId ?: store.newItemId()
@@ -3852,6 +4443,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun saveInsurance(draft: InsuranceDraft) {
+        if (!draft.isNew && !requireOnlineForEdit(draft.itemId)) {
+            return
+        }
+
         val key = masterKey ?: return
         val token = store.token()
         val id = draft.itemId ?: store.newItemId()
@@ -4061,6 +4656,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun saveInsuranceClaims(item: UiItem, claims: List<UiInsuranceClaim>) {
+        if (!requireOnlineForEdit(item.id)) {
+            return
+        }
+
         val key = masterKey ?: return
         val local = store.findItem(item.id) ?: return
         _state.value = _state.value.copy(busy = true, error = null, status = text(R.string.status_saving_claim))
@@ -4911,7 +5510,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun fetchServer(key: ByteArray, token: String) {
+    private fun fetchServer(token: String) {
         val serverIds = mutableSetOf<String>()
         val activeItems = ApiClient.listItems(token)
         val trashedItems = ApiClient.listTrashedItems(token)
@@ -4930,11 +5529,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val blobId = json.optString("blob_id").takeIf { it.isNotBlank() && it != "null" }
                 val state = json.optString("state").takeIf { it.isNotBlank() && it != "null" } ?: "active"
                 val deletedAt = json.optString("deleted_at").takeIf { it.isNotBlank() && it != "null" }
-
                 var localPath = existing?.localPath
-                if (state != "trashed" && blobId != null && localPath == null) {
-                    val bytes = ApiClient.downloadBlob(token, blobId)
-                    localPath = store.writeVaultFile(id, bytes).absolutePath
+
+                if (existing != null && existing.blobId != blobId) {
+                    existing.localPath?.let { runCatching { File(it).delete() } }
+                    localPath = null
+                    store.setLocalPath(id, null)
                 }
 
                 store.markSyncedFromServer(
@@ -4952,6 +5552,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         store.removeMissingFromServer(serverIds)
+    }
+
+    private fun markItemAvailable(id: String, path: String) {
+        val size = runCatching { File(path).length() }.getOrNull()
+
+        fun update(items: List<UiItem>): List<UiItem> = items.map { item ->
+            if (item.id == id) {
+                item.copy(localPath = path, blobSize = size)
+            } else {
+                item
+            }
+        }
+
+        _state.value = _state.value.copy(
+            items = update(_state.value.items),
+            recentItems = update(_state.value.recentItems),
+        )
     }
 
     private fun refreshItems(key: ByteArray) {
@@ -4972,6 +5589,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val credential = metadata?.optJSONObject("credential")?.let(::parseUiCredential)
             val medical = metadata?.optJSONObject("medical")?.let(::parseUiMedical)
             val insurance = metadata?.optJSONObject("insurance")?.let(::parseUiInsurance)
+            val localPath = item.localPath?.takeIf { File(it).exists() }
 
             UiItem(
                 id = item.id,
@@ -4982,7 +5600,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 originalName = metadata?.optString("original_name") ?: "documento",
                 pendingUpload = item.pendingUpload,
                 blobId = item.blobId,
-                localPath = item.localPath,
+                localPath = localPath,
                 expiresAt = item.expiresAt,
                 updatedAt = item.updatedAt,
                 deletedAt = item.deletedAt,
@@ -4993,6 +5611,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 medical = medical,
                 insurance = insurance,
                 metadataJson = metadata,
+                blobSize = localPath?.let { runCatching { File(it).length() }.getOrNull() },
             )
         }
 
@@ -5485,6 +6104,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         busy = false,
                         scanForTotp = false,
                         scanForPass = false,
+                        scanForPairing = false,
                         status = text(R.string.status_totp_detected),
                         error = null,
                     )
@@ -5494,6 +6114,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         busy = false,
                         scanForTotp = false,
                         scanForPass = false,
+                        scanForPairing = false,
                         status = null,
                         error = error.message ?: text(R.string.error_totp_qr_invalid),
                     )
@@ -5503,6 +6124,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun addScan(photo: File) {
+        if (_state.value.scanForPairing) {
+            claimPairingFromQr(photo)
+            return
+        }
+
         val key = masterKey ?: return
         if (_state.value.scanForTotp) {
             createCredentialFromTotpScan(photo)
@@ -5703,6 +6329,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun permanentlyDeleteItem(item: UiItem) {
+        if (!item.pendingUpload && !requireOnlineForEdit()) {
+            return
+        }
+
         val key = masterKey ?: return
         val token = store.token()
 
@@ -5741,6 +6371,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setExpiry(item: UiItem, expiresAt: String?) {
+        if (!requireOnlineForEdit(item.id)) {
+            return
+        }
+
         val key = masterKey ?: return
         val token = store.token() ?: return
 
@@ -5796,11 +6430,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
-                var path = item.localPath
+                var path = item.localPath?.takeIf { File(it).exists() }
                 if (path == null && item.blobId != null) {
+                    if (!networkMonitor.isCurrentlyOnline()) {
+                        error(text(R.string.error_document_offline))
+                    }
+
                     val token = store.token() ?: error(text(R.string.error_no_session_download))
-                    val bytes = ApiClient.downloadBlob(token, item.blobId)
-                    path = store.writeVaultFile(item.id, bytes).absolutePath
+                    val destination = store.vaultFile(item.id)
+                    ApiClient.downloadBlobToFile(token, item.blobId, destination)
+                    val savedPath = destination.absolutePath
+                    path = savedPath
+                    store.setLocalPath(item.id, savedPath)
+                    withContext(Dispatchers.Main) {
+                        markItemAvailable(item.id, savedPath)
+                    }
+                    updateOfflineStats()
                 }
                 val encrypted = File(path ?: error(text(R.string.error_document_not_downloaded))).readBytes()
                 val plaintext = Crypto.decryptFile(key, encrypted)

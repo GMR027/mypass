@@ -65,6 +65,7 @@ fun ScannerScreen(state: UiState, viewModel: MainViewModel) {
         SubScreenHeader(
             title = stringResource(
                 when {
+                    state.scanForPairing -> R.string.scan_pairing_title
                     state.scanForTotp -> R.string.scan_totp_title
                     state.scanForPass -> R.string.scan_pass
                     else -> R.string.scan_title
@@ -106,6 +107,7 @@ fun ScannerScreen(state: UiState, viewModel: MainViewModel) {
                         .weight(1f),
                     forPass = state.scanForPass,
                     forTotp = state.scanForTotp,
+                    forPairing = state.scanForPairing,
                     onCaptured = viewModel::addScan,
                     onError = { message -> viewModel.showError(message) },
                 )
@@ -119,6 +121,7 @@ private fun CameraCapture(
     modifier: Modifier = Modifier,
     forPass: Boolean = false,
     forTotp: Boolean = false,
+    forPairing: Boolean = false,
     onCaptured: (File) -> Unit,
     onError: (String) -> Unit,
 ) {
@@ -188,7 +191,13 @@ private fun CameraCapture(
                     ),
             )
             Text(
-                text = stringResource(if (forTotp) R.string.scanner_totp_hint else R.string.scanner_hint),
+                text = stringResource(
+                    when {
+                        forPairing -> R.string.scanner_pairing_hint
+                        forTotp -> R.string.scanner_totp_hint
+                        else -> R.string.scanner_hint
+                    },
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = Color.White,
                 modifier = Modifier
@@ -201,6 +210,7 @@ private fun CameraCapture(
             text = stringResource(
                 when {
                     capturing -> R.string.capturing
+                    forPairing -> R.string.capture_pairing
                     forPass -> R.string.capture_pass
                     else -> R.string.capture_document
                 },

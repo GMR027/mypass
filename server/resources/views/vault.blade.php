@@ -527,14 +527,37 @@
                                 </span>
                                 <div>
                                     <h2 class="mp-title-md">{{ __('Conectar un celular') }}</h2>
-                                    <p class="mp-body-sm mt-1">{{ __('Genera un código y escríbelo en la app de Android. La bóveda se transferirá cifrada.') }}</p>
+                                    <p class="mp-body-sm mt-1">{{ __('Escanea un código QR con la app de Android. La bóveda se transferirá cifrada.') }}</p>
                                 </div>
                             </div>
 
-                            <button id="pairing-create" type="button" class="mp-btn mp-btn-primary mt-4">
+                            <button id="pairing-qr-create" type="button" class="mp-btn mp-btn-primary mt-4">
                                 <x-icon name="qr_code_2" class="text-[21px]" />
-                                {{ __('Generar código') }}
+                                {{ __('Mostrar código QR') }}
                             </button>
+
+                            <div id="pairing-qr-box" class="mt-5 rounded-2xl border border-outline-variant/60 bg-surface-container-low p-5" hidden>
+                                <div class="flex flex-col items-center gap-4 text-center">
+                                    <p class="text-sm font-bold uppercase tracking-[0.12em] text-primary">{{ __('Escanea con la app') }}</p>
+                                    <div class="rounded-2xl bg-white p-3 shadow-sm">
+                                        <canvas id="pairing-qr-canvas" width="260" height="260" aria-label="{{ __('Código QR de conexión') }}"></canvas>
+                                    </div>
+                                    <p id="pairing-qr-status" class="text-[15px] font-semibold text-on-surface" role="status"></p>
+                                    <p class="mp-hint">{{ __('Abre My Pass en el celular, elige “Escanear código QR” y apunta al código. También puedes abrir el enlace directamente en este teléfono.') }}</p>
+                                    <div class="flex flex-wrap justify-center gap-2">
+                                        <a id="pairing-open-app" href="#" class="mp-btn mp-btn-primary mp-btn-sm">
+                                            <x-icon name="open_in_new" class="text-[19px]" />
+                                            {{ __('Abrir My Pass en este teléfono') }}
+                                        </a>
+                                        <button id="pairing-copy-link" type="button" class="mp-btn mp-btn-secondary mp-btn-sm">
+                                            <x-icon name="content_copy" class="text-[19px]" />
+                                            {{ __('Copiar enlace') }}
+                                        </button>
+                                    </div>
+                                    <p id="pairing-qr-expires" class="mp-hint" role="status"></p>
+                                    <p id="pairing-qr-error" class="mp-alert mp-alert-error" role="alert" hidden></p>
+                                </div>
+                            </div>
 
                             <p class="mp-hint mt-3">
                                 {{ __('¿Aún no tienes la app?') }}
@@ -543,25 +566,38 @@
                                 </a>
                             </p>
 
-                            <div id="pairing-code-box" class="mt-5 rounded-2xl border border-outline-variant/60 bg-surface-container-low p-5" hidden>
-                                <div class="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-                                    <div>
-                                        <p class="text-sm font-bold uppercase tracking-[0.12em] text-primary">{{ __('Código de conexión') }}</p>
-                                        <p id="pairing-code" class="mt-2 font-mono text-[34px] font-bold tracking-[0.18em] text-on-surface"></p>
+                            <details id="pairing-legacy-details" class="mt-4 rounded-xl border border-outline-variant/60 bg-surface-container-low p-4">
+                                <summary class="cursor-pointer text-sm font-semibold text-on-surface">{{ __('¿App anterior? Usar código de 6 dígitos') }}</summary>
+                                <p class="mp-hint mt-2">{{ __('Genera un código y escríbelo en la app. La bóveda se transferirá cifrada.') }}</p>
+                                <button id="pairing-create" type="button" class="mp-btn mp-btn-secondary mt-3">
+                                    <x-icon name="password" class="text-[21px]" />
+                                    {{ __('Generar código') }}
+                                </button>
+
+                                <div id="pairing-code-box" class="mt-5 rounded-2xl border border-outline-variant/60 bg-surface-container-low p-5" hidden>
+                                    <div class="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+                                        <div>
+                                            <p class="text-sm font-bold uppercase tracking-[0.12em] text-primary">{{ __('Código de conexión') }}</p>
+                                            <p id="pairing-code" class="mt-2 font-mono text-[34px] font-bold tracking-[0.18em] text-on-surface"></p>
+                                        </div>
+                                        <button id="pairing-copy" type="button" class="mp-btn mp-btn-secondary mp-btn-sm shrink-0">
+                                            <x-icon name="content_copy" class="text-[19px]" />
+                                            {{ __('Copiar') }}
+                                        </button>
                                     </div>
-                                    <button id="pairing-copy" type="button" class="mp-btn mp-btn-secondary mp-btn-sm shrink-0">
-                                        <x-icon name="content_copy" class="text-[19px]" />
-                                        {{ __('Copiar') }}
+                                    <p class="mp-hint mt-3">{{ __('Válido por 10 minutos. No compartas este código con nadie ajeno a tu red de confianza.') }}</p>
+                                    <p id="pairing-status" class="mt-3 text-[15px] font-semibold text-primary" role="status"></p>
+                                    <button id="pairing-approve" type="button" class="mp-btn mp-btn-primary mt-3" hidden>
+                                        <x-icon name="verified_user" class="text-[20px]" />
+                                        {{ __('Autorizar celular') }}
                                     </button>
+                                    <p id="pairing-error" class="mp-alert mp-alert-error mt-3" role="alert" hidden></p>
                                 </div>
-                                <p class="mp-hint mt-3">{{ __('Válido por 10 minutos. No compartas este código con nadie ajeno a tu red de confianza.') }}</p>
-                                <p id="pairing-status" class="mt-3 text-[15px] font-semibold text-primary" role="status"></p>
-                                <p id="pairing-error" class="mp-alert mp-alert-error mt-3" role="alert" hidden></p>
-                            </div>
+                            </details>
 
                             <div class="mt-4 flex items-start gap-3 rounded-xl bg-surface-container-low p-4">
                                 <x-icon name="verified_user" class="mt-0.5 text-[21px] text-primary" />
-                                <p class="mp-hint">{{ __('La llave maestra viaja cifrada con la llave pública del celular. El servidor no puede leerla.') }}</p>
+                                <p class="mp-hint">{{ __('La llave maestra viaja cifrada. El servidor no puede leerla.') }}</p>
                             </div>
                         </section>
 

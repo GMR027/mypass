@@ -150,6 +150,18 @@ class VaultStore(context: Context) {
         prefs.edit().putBoolean(KEY_EASY_MODE, enabled).apply()
     }
 
+    fun offlineMode(): Boolean = prefs.getBoolean(KEY_OFFLINE_MODE, true)
+
+    fun setOfflineMode(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_OFFLINE_MODE, enabled).apply()
+    }
+
+    fun offlineLastSync(): String? = prefs.getString(KEY_OFFLINE_LAST_SYNC, null)
+
+    fun setOfflineLastSync(value: String) {
+        prefs.edit().putString(KEY_OFFLINE_LAST_SYNC, value).apply()
+    }
+
     fun themeMode(): ThemeMode {
         val saved = prefs.getString(KEY_THEME_MODE, ThemeMode.System.name) ?: ThemeMode.System.name
         return runCatching { ThemeMode.valueOf(saved) }.getOrDefault(ThemeMode.System)
@@ -220,6 +232,46 @@ class VaultStore(context: Context) {
         val file = vaultFile(id)
         file.writeBytes(bytes)
         return file
+    }
+
+    fun setLocalPath(id: String, path: String?) {
+        val item = findItem(id) ?: return
+        upsert(item.copy(localPath = path))
+    }
+
+    fun vaultSizeBytes(): Long {
+        return vaultDir.walkTopDown()
+            .filter { it.isFile }
+            .sumOf { it.length() }
+    }
+
+    /**
+     * Borra los archivos cifrados descargados y conserva los metadatos.
+     * Los elementos pendientes de subir se mantienen para no perder datos.
+     */
+    fun clearDownloadedFiles(): Long {
+        var freed = 0L
+
+        vaultDir.listFiles()
+            ?.filter { it.isFile && it.name.endsWith(".part") }
+            ?.forEach { partial ->
+                freed += partial.length()
+                runCatching { partial.delete() }
+            }
+
+        for (item in allItems()) {
+            if (item.pendingUpload) {
+                continue
+            }
+
+            val path = item.localPath ?: continue
+            val file = File(path)
+            freed += file.length()
+            runCatching { file.delete() }
+            upsert(item.copy(localPath = null))
+        }
+
+        return freed
     }
 
     fun upsert(item: LocalItem) {
@@ -400,6 +452,8 @@ class VaultStore(context: Context) {
         const val KEY_SERVER_DEVICE_ID = "server_device_id"
         const val KEY_SIMPLE_MODE = "simple_mode"
         const val KEY_EASY_MODE = "easy_mode"
+        const val KEY_OFFLINE_MODE = "offline_mode"
+        const val KEY_OFFLINE_LAST_SYNC = "offline_last_sync"
         const val KEY_THEME_MODE = "theme_mode"
         const val KEY_AGE_GROUP = "age_group"
         const val KEY_BIRTH_DATE = "birth_date"

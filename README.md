@@ -19,7 +19,8 @@ Bóveda personal cifrada para boletos, documentos y tarjetas. Android + web, con
   - descarga y descifrado local;
   - eliminación.
 - Backend de vinculación PC–Android:
-  - código temporal de 6 dígitos;
+  - QR o enlace de un solo uso con la master key cifrada en el navegador;
+  - código temporal de 6 dígitos como respaldo;
   - unión del celular con su llave pública RSA;
   - aprobación desde la web cifrando la master key;
   - consulta desde Android.
@@ -31,6 +32,7 @@ Bóveda personal cifrada para boletos, documentos y tarjetas. Android + web, con
   - descarga y borrado remoto.
 - Android:
   - bóveda local cifrada, PIN con Argon2id, auto-bloqueo y bloqueo de capturas;
+  - modo sin conexión con copia cifrada de documentos, pases, credenciales y seguros;
   - visor de PDF e imágenes;
   - sincronización bidireccional;
   - escáner con CameraX, OCR local con Tesseract (español e inglés) y PDF;
@@ -44,7 +46,7 @@ Bóveda personal cifrada para boletos, documentos y tarjetas. Android + web, con
   - aviso de documentos por vencer;
   - página de inicio pública;
   - interfaz completa en español e inglés, con selector de idioma.
-- Pruebas de API y de navegador pasando (105 pruebas, 524 aserciones).
+- Pruebas de API y de navegador pasando (110 pruebas, 569 aserciones).
 - App Android en Kotlin + Compose, instalada en la tablet de pruebas.
 - Billetera de pases con pestañas Documentos, Pases, Familia y Dispositivos.
 - Generador de pases con OCR local (Tesseract.js), PDF.js, ZXing y códigos QR/PDF417/Aztec/Code 128.
@@ -253,6 +255,8 @@ python3 -m http.server 38100 --directory docs/landing-preview
 - `PATCH /api/v1/me/preferences`
 - `GET|POST /api/v1/devices`
 - `POST /api/v1/devices/{id}/revoke`
+- `POST /api/v1/pairing/join`
+- `POST /api/v1/pairing/claim`
 - `GET|PUT /api/v1/keys`
 - `GET /api/v1/vault-recovery/status`
 - `POST /api/v1/vault-recovery/request`
