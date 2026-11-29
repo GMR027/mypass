@@ -1722,5 +1722,6 @@
   ":count días antes": ":count days before",
   "Seguro por vencer": "Insurance expiring",
   "Tu póliza vence hoy.": "Your policy expires today.",
-  "Tu póliza vence en :days días.": "Your policy expires in :days days."
+  "Tu póliza vence en :days días.": "Your policy expires in :days days.",
+  "Tope de coaseguro": "Coinsurance cap"
 }

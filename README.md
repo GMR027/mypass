@@ -50,6 +50,7 @@ Bóveda personal cifrada para boletos, documentos y tarjetas. Android + web, con
 - App Android en Kotlin + Compose, instalada en la tablet de pruebas.
 - Billetera de pases con pestañas Documentos, Pases, Familia y Dispositivos.
 - Generador de pases con OCR local (Tesseract.js), PDF.js, ZXing y códigos QR/PDF417/Aztec/Code 128.
+- OCR local para pólizas de seguros y carnets médicos: lee PDF o foto, autocompleta solo campos vacíos y guarda el texto cifrado para búsqueda.
 - Desbloqueo de Android con PIN y, cuando el dispositivo lo permite, huella o credencial del sistema.
 - Registro con fecha de nacimiento, cálculo de edad y modo fácil automático a partir de los 51 años, con opción de desactivarlo.
 - Recuperación de bóveda por correo opcional, equipo de confianza para abrir la bóveda con un clic y centro de recuperación con llave de emergencia.
@@ -73,7 +74,8 @@ Bóveda personal cifrada para boletos, documentos y tarjetas. Android + web, con
 - Pases muestra primero la billetera; crear, escanear e importar viven en el botón + y el filtro Compartidos agrupa los pases enviados.
 - Familia usa pestañas Contactos, Recibidos, Enviados y Solicitudes con búsqueda y contadores, en lugar de una lista vertical interminable.
 - Gestión de envíos por elemento para consultar destinatarios, estado y cancelar envíos pendientes desde el propio pase, documento, credencial o carnet.
-- Sección Seguros con pólizas de salud, gastos médicos mayores, auto, moto, hogar, vida, viaje, mascotas y negocio, con modo siniestro, llamadas con un toque, póliza adjunta e historial de siniestros.
+- Sección Seguros con pólizas de salud, gastos médicos mayores, auto, moto, hogar, vida, viaje, mascotas y negocio, con modo siniestro, llamadas con un toque, póliza adjunta, OCR para autocompletar la carátula e historial de siniestros.
+- El carnet médico también lee su foto o PDF con OCR para completar titular, aseguradora, póliza, afiliado, médico y vigencia.
 - El carnet médico puede vincularse a una póliza de salud o gastos médicos mayores para mostrar sus datos actualizados.
 - Recordatorios de seguros para vigencia y próximo pago, configurables a 1, 7, 15 o 30 días antes, con notificación local en Android, aviso dentro de la sección Seguros y Web Push a 7 días de la vigencia cuando el usuario tiene avisos activos.
 - Tablet: Xiaomi Pad 6, Android 13 (API 33), sin biometría fuerte.

@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -774,14 +775,53 @@ fun MedicalEditorScreen(state: UiState, viewModel: MainViewModel) {
     var attachmentUri by remember(source) { mutableStateOf(source.attachmentUri) }
     var attachmentName by remember(source) { mutableStateOf(source.attachmentName ?: source.existingAttachmentName) }
     var clearAttachment by remember(source) { mutableStateOf(source.clearAttachment) }
+    var ocrText by remember(source) { mutableStateOf(source.ocrText) }
+    var appliedPrefill by remember(source) { mutableStateOf(0L) }
     val context = LocalContext.current
+    val medicalWord = stringResource(R.string.medical_fallback_title)
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
             attachmentUri = uri.toString()
             attachmentName = medicalDisplayName(context, uri)
             clearAttachment = false
+            ocrText = ""
+            viewModel.analyzeMedicalAttachment(uri)
         }
+    }
+
+    LaunchedEffect(state.medicalPrefill?.token) {
+        val prefill = state.medicalPrefill ?: return@LaunchedEffect
+        if (prefill.token == appliedPrefill) {
+            return@LaunchedEffect
+        }
+        appliedPrefill = prefill.token
+        val parsed = prefill.parsed
+        title = title.ifBlank {
+            val detail = parsed.insuranceProvider.ifBlank { parsed.holder }
+            listOf(medicalWord, detail).filter { it.isNotBlank() }.joinToString(" — ")
+        }
+        holder = holder.ifBlank { parsed.holder }
+        birthDate = birthDate.ifBlank { parsed.birthDate }
+        bloodType = bloodType.ifBlank { parsed.bloodType }
+        if (parsed.allergies.isNotEmpty() && allergies.isBlank()) {
+            allergies = parsed.allergies.joinToString(", ")
+        }
+        if (parsed.conditions.isNotEmpty() && conditions.isBlank()) {
+            conditions = parsed.conditions.joinToString(", ")
+        }
+        insuranceProvider = insuranceProvider.ifBlank { parsed.insuranceProvider }
+        insurancePlan = insurancePlan.ifBlank { parsed.insurancePlan }
+        insurancePolicy = insurancePolicy.ifBlank { parsed.insurancePolicy }
+        insuranceMember = insuranceMember.ifBlank { parsed.insuranceMember }
+        insurancePhone = insurancePhone.ifBlank { parsed.insurancePhone }
+        doctorName = doctorName.ifBlank { parsed.doctorName }
+        doctorPhone = doctorPhone.ifBlank { parsed.doctorPhone }
+        doctorClinic = doctorClinic.ifBlank { parsed.doctorClinic }
+        expiresAt = expiresAt.ifBlank { parsed.expiresAt }
+        notes = notes.ifBlank { parsed.notes }
+        ocrText = prefill.ocrText
+        viewModel.consumeMedicalPrefill()
     }
 
     val draft = source.copy(
@@ -812,6 +852,7 @@ fun MedicalEditorScreen(state: UiState, viewModel: MainViewModel) {
         attachmentUri = attachmentUri,
         attachmentName = attachmentName,
         clearAttachment = clearAttachment,
+        ocrText = ocrText,
     )
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -1072,6 +1113,7 @@ fun MedicalEditorScreen(state: UiState, viewModel: MainViewModel) {
                                         attachmentUri = null
                                         attachmentName = null
                                         clearAttachment = true
+                                        ocrText = ""
                                     },
                                     variant = MpButtonVariant.Quiet,
                                     compact = true,
@@ -1088,8 +1130,21 @@ fun MedicalEditorScreen(state: UiState, viewModel: MainViewModel) {
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
+                        if (state.scanningMedical) {
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            Text(
+                                text = stringResource(R.string.status_reading_medical_card),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MpColors.Primary,
+                            )
+                        }
                         Text(
                             text = stringResource(R.string.medical_attachment_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MpColors.OnSurfaceVariant,
+                        )
+                        Text(
+                            text = stringResource(R.string.medical_ocr_hint),
                             style = MaterialTheme.typography.bodySmall,
                             color = MpColors.OnSurfaceVariant,
                         )

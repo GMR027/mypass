@@ -13,19 +13,23 @@ import {
     textureImage,
 } from './pass-appearance';
 import { parseBcbp, parsePassText } from './pass-parser';
+import {
+    drawImage,
+    extractPdfText,
+    isImageFile,
+    isPdfFile,
+    recognizeCanvas,
+} from './document-ocr.js';
 
 const t = (key) => (window.mypassT ? window.mypassT(key) : key);
 const tf = (key, values) => (window.mypassTF ? window.mypassTF(key, values) : key);
 const locale = () => (window.mypassLocale === 'en' ? 'en-US' : 'es-MX');
 
 const MAX_FILE_SIZE = 25 * 1024 * 1024;
-const MAX_IMAGE_EDGE = 2400;
 const MAX_LOGO_EDGE = 256;
 const MAX_BACKGROUND_FILE_SIZE = 15 * 1024 * 1024;
 const MAX_BACKGROUND_EDGE = 1600;
 
-let ocrWorkerPromise = null;
-let ocrLogger = null;
 let zxingScriptPromise = null;
 let zxingModulePromise = null;
 
@@ -129,39 +133,6 @@ function categoryTheme(category) {
         id: 'obsidian',
         membership: 'amber',
     }[category] || 'midnight';
-}
-
-function drawImage(bitmap, maxEdge = MAX_IMAGE_EDGE) {
-    const scale = Math.min(1, maxEdge / Math.max(bitmap.width, bitmap.height));
-    const width = Math.max(1, Math.round(bitmap.width * scale));
-    const height = Math.max(1, Math.round(bitmap.height * scale));
-    const canvas = document.createElement('canvas');
-    canvas.width = width;
-    canvas.height = height;
-    const context = canvas.getContext('2d');
-    context.fillStyle = '#ffffff';
-    context.fillRect(0, 0, width, height);
-    context.drawImage(bitmap, 0, 0, width, height);
-    return canvas;
-}
-
-async function getOcrWorker() {
-    if (!ocrWorkerPromise) {
-        ocrWorkerPromise = import('tesseract.js').then(async ({ createWorker }) => {
-            return createWorker(['spa', 'eng'], 1, {
-                workerPath: '/vendor/tesseract/worker.min.js',
-                corePath: '/vendor/tesseract',
-                langPath: '/vendor/tesseract/lang',
-                gzip: false,
-                logger: (message) => ocrLogger?.(message),
-            });
-        }).catch((error) => {
-            ocrWorkerPromise = null;
-            throw error;
-        });
-    }
-
-    return ocrWorkerPromise;
 }
 
 function mapWasmFormat(format) {
@@ -1177,8 +1148,8 @@ class PassGenerator {
             return;
         }
 
-        const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
-        const isImage = file.type.startsWith('image/') || /\.(jpe?g|png|webp|gif)$/i.test(file.name);
+        const isPdf = isPdfFile(file);
+        const isImage = isImageFile(file);
         if (!isPdf && !isImage) {
             this.showError(t('Usa un PDF, JPG, PNG o WEBP.'));
             return;
@@ -1217,7 +1188,7 @@ class PassGenerator {
         try {
             let text = '';
             let barcode = null;
-            const isPdf = this.state.file.type === 'application/pdf' || /\.pdf$/i.test(this.state.file.name);
+            const isPdf = isPdfFile(this.state.file);
 
             if (isPdf) {
                 const result = await this.analyzePdf(this.state.file, this.state.pdfPage);
@@ -1250,75 +1221,31 @@ class PassGenerator {
     }
 
     async analyzePdf(file, selectedPage = 1) {
-        const pdfjs = await import('pdfjs-dist');
-        const workerModule = await import('pdfjs-dist/build/pdf.worker.min.mjs?url');
-        pdfjs.GlobalWorkerOptions.workerSrc = workerModule.default;
-
-        const loadingTask = pdfjs.getDocument({ data: await file.arrayBuffer() });
-        const doc = await loadingTask.promise;
-        const pages = Math.min(doc.numPages, 2);
-        const ocrPageNumber = Math.min(Math.max(selectedPage, 1), doc.numPages);
-        let text = '';
-        let firstCanvas = null;
-
-        for (let pageNumber = 1; pageNumber <= pages; pageNumber += 1) {
-            const page = await doc.getPage(pageNumber);
-            const content = await page.getTextContent();
-            const pageText = content.items
-                .map((item) => `${item.str ?? ''}${item.hasEOL ? '\n' : ' '}`)
-                .join('')
-                .replace(/\s+\n/g, '\n')
-                .trim();
-            text += `${pageText}\n`;
-
-            if (!firstCanvas && pageNumber === ocrPageNumber) {
-                const viewport = page.getViewport({ scale: 2.2 });
-                firstCanvas = document.createElement('canvas');
-                firstCanvas.width = Math.min(2400, Math.round(viewport.width));
-                firstCanvas.height = Math.round(viewport.height * (firstCanvas.width / viewport.width));
-                const context = firstCanvas.getContext('2d');
-                context.fillStyle = '#ffffff';
-                context.fillRect(0, 0, firstCanvas.width, firstCanvas.height);
-                await page.render({
-                    canvasContext: context,
-                    canvas: firstCanvas,
-                    viewport: page.getViewport({ scale: firstCanvas.width / viewport.width }),
-                }).promise;
-            }
-        }
-
-        if (!firstCanvas) {
-            const page = await doc.getPage(ocrPageNumber);
-            const viewport = page.getViewport({ scale: 2.2 });
-            firstCanvas = document.createElement('canvas');
-            firstCanvas.width = Math.min(2400, Math.round(viewport.width));
-            firstCanvas.height = Math.round(viewport.height * (firstCanvas.width / viewport.width));
-            const context = firstCanvas.getContext('2d');
-            context.fillStyle = '#ffffff';
-            context.fillRect(0, 0, firstCanvas.width, firstCanvas.height);
-            await page.render({
-                canvasContext: context,
-                canvas: firstCanvas,
-                viewport: page.getViewport({ scale: firstCanvas.width / viewport.width }),
-            }).promise;
-        }
-
-        await loadingTask.destroy();
-
         let barcode = null;
-        if (firstCanvas) {
-            this.setProgress(10, t('Buscando código de barras…'));
-            barcode = await this.readBarcode(firstCanvas);
-        }
+        const result = await extractPdfText(file, {
+            pageNumber: selectedPage,
+            maxTextPages: 2,
+            onProgress: (percent, stage) => this.reportOcrStage(percent, stage),
+            onCanvas: async (canvas) => {
+                this.setProgress(10, t('Buscando código de barras…'));
+                barcode = await this.readBarcode(canvas);
+            },
+        });
 
-        text = text.trim();
-        if (text.length >= 40) {
-            this.setProgress(100, t('Texto extraído del PDF.'));
-            return { text, barcode };
-        }
+        return { text: result.text, barcode };
+    }
 
-        const ocrText = await this.recognize(firstCanvas);
-        return { text: ocrText, barcode };
+    reportOcrStage(percent, stage) {
+        const messages = {
+            preparing: t('Preparando archivo…'),
+            'loading-ocr': t('Cargando OCR…'),
+            'loading-language': t('Cargando idioma…'),
+            initializing: t('Iniciando OCR…'),
+            reading: t('Leyendo texto…'),
+            done: t('Lectura completada.'),
+            'pdf-text': t('Texto extraído del PDF.'),
+        };
+        this.setProgress(percent, messages[stage] || t('Leyendo texto…'));
     }
 
     async readBarcode(canvas, file = null) {
@@ -1377,25 +1304,7 @@ class PassGenerator {
     }
 
     async recognize(canvas) {
-        this.setProgress(15, t('Cargando OCR…'));
-        ocrLogger = (message) => {
-            if (message.status === 'recognizing text') {
-                this.setProgress(20 + (message.progress || 0) * 75, t('Leyendo texto…'));
-            } else if (message.status === 'loading language traineddata') {
-                this.setProgress(10 + (message.progress || 0) * 10, t('Cargando idioma…'));
-            } else if (message.status === 'initializing api') {
-                this.setProgress(18, t('Iniciando OCR…'));
-            }
-        };
-
-        try {
-            const worker = await getOcrWorker();
-            const { data } = await worker.recognize(canvas);
-            this.setProgress(100, t('Lectura completada.'));
-            return data.text || '';
-        } finally {
-            ocrLogger = null;
-        }
+        return recognizeCanvas(canvas, (percent, stage) => this.reportOcrStage(percent, stage));
     }
 
     applyAnalysis(text, barcode) {

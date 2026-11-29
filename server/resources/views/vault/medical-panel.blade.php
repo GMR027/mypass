@@ -223,6 +223,23 @@
                 <span id="medical-file-name" class="truncate"></span>
                 <button id="medical-file-clear" type="button" class="mp-btn mp-btn-quiet mp-btn-sm">{{ __('Quitar') }}</button>
             </div>
+            <div id="medical-ocr-progress-wrap" class="sm:col-span-2 mt-1" hidden>
+                <div class="flex items-center justify-between gap-2 text-sm">
+                    <span id="medical-ocr-status" class="font-semibold text-on-surface">{{ __('Preparando OCR…') }}</span>
+                    <span id="medical-ocr-percent" class="font-mono text-on-surface-variant">0%</span>
+                </div>
+                <div class="mt-2 h-2 overflow-hidden rounded-full bg-surface-container-high">
+                    <div id="medical-ocr-progress" class="h-full w-0 rounded-full bg-primary transition-[width] duration-300"></div>
+                </div>
+            </div>
+            <div class="sm:col-span-2 flex flex-wrap items-center gap-2">
+                <button id="medical-ocr-retry" type="button" class="mp-btn mp-btn-secondary mp-btn-sm" disabled>
+                    <x-icon name="refresh" class="text-[18px]" />
+                    {{ __('Re-extraer') }}
+                </button>
+                <span id="medical-ocr-confidence" class="text-sm text-on-surface-variant"></span>
+            </div>
+            <p class="sm:col-span-2 mp-hint">{{ __('El archivo no se sube a ningún servidor durante el OCR.') }}</p>
             <div class="sm:col-span-2">
                 <label for="medical-notes" class="mp-label">{{ __('Notas para emergencias') }}</label>
                 <textarea id="medical-notes" rows="3" maxlength="2000" class="mp-input resize-y"

@@ -4,6 +4,9 @@ import {
     newUuid,
 } from './vault-secrets';
 import { centerCardInView, createCompactCard, createFlipCard, setDeckFlipped, syncDeckHeight } from './card-deck';
+import { extractDocumentText, isImageFile, isPdfFile } from './document-ocr.js';
+import { normalizeLine } from './document-fields.js';
+import { parseInsuranceText } from './insurance-parser.js';
 
 const t = (key) => (window.mypassT ? window.mypassT(key) : key);
 const tf = (key, values) => (window.mypassTF ? window.mypassTF(key, values) : key);
@@ -90,6 +93,36 @@ const CATEGORY_TEMPLATES = {
     other: [
         { label: t('Bien asegurado'), value: '' },
     ],
+};
+
+const SUBJECT_LABEL_KEYS = {
+    vehicle: t('Vehículo'),
+    plate: t('Placas'),
+    vin: t('Serie / VIN'),
+    engine: t('Motor'),
+    color: t('Color'),
+    use: t('Uso'),
+    address: t('Dirección'),
+    property_type: t('Tipo de inmueble'),
+    contents: t('Contenido asegurado'),
+    mortgage: t('Hipoteca'),
+    beneficiaries: t('Beneficiarios'),
+    destination: t('Destino'),
+    travel_dates: t('Fechas del viaje'),
+    passengers: t('Pasajeros'),
+    pet: t('Mascota'),
+    species: t('Especie'),
+    breed: t('Raza'),
+    microchip: t('Microchip'),
+    business: t('Negocio'),
+    activity: t('Giro'),
+    plan: t('Plan'),
+    network: t('Red hospitalaria'),
+    dependents: t('Dependientes'),
+    deductible: t('Deducible'),
+    coinsurance: t('Coaseguro'),
+    coinsurance_cap: t('Tope de coaseguro'),
+    sum: t('Suma asegurada'),
 };
 
 const CLAIM_STATUS = {
@@ -329,6 +362,10 @@ export class InsuranceApp {
         this.claimsItem = null;
         this.claimEditing = null;
         this.wakeLock = null;
+        this.ocrBusy = false;
+        this.ocrText = '';
+        this.ocrToken = 0;
+        this.categoryTouched = false;
         this.bind();
     }
 
@@ -383,6 +420,12 @@ export class InsuranceApp {
         this.fileCurrent = document.getElementById('insurance-file-current');
         this.fileName = document.getElementById('insurance-file-name');
         this.fileClear = document.getElementById('insurance-file-clear');
+        this.ocrProgressWrap = document.getElementById('insurance-ocr-progress-wrap');
+        this.ocrProgressBar = document.getElementById('insurance-ocr-progress');
+        this.ocrPercent = document.getElementById('insurance-ocr-percent');
+        this.ocrStatus = document.getElementById('insurance-ocr-status');
+        this.ocrRetry = document.getElementById('insurance-ocr-retry');
+        this.ocrConfidence = document.getElementById('insurance-ocr-confidence');
         this.subjectList = document.getElementById('insurance-subject-list');
         this.subjectAdd = document.getElementById('insurance-subject-add');
         this.coveragesList = document.getElementById('insurance-coverages-list');
@@ -469,15 +512,33 @@ export class InsuranceApp {
                 this.clearAttachment = false;
             }
             this.renderFileState();
+            const file = this.fileInput?.files?.[0];
+            if (file) {
+                this.ocrText = '';
+                this.extractPolicy(file);
+            }
         });
         this.fileClear?.addEventListener('click', () => {
             this.clearAttachment = true;
             this.existingBlobId = null;
             this.fileLabel = '';
+            this.ocrText = '';
+            this.ocrToken += 1;
+            this.setOcrBusy(false);
+            this.hideOcrProgress();
+            if (this.ocrConfidence) {
+                this.ocrConfidence.textContent = '';
+            }
             if (this.fileInput) {
                 this.fileInput.value = '';
             }
             this.renderFileState();
+        });
+        this.ocrRetry?.addEventListener('click', () => {
+            const file = this.fileInput?.files?.[0];
+            if (file) {
+                this.extractPolicy(file);
+            }
         });
         this.list?.addEventListener('click', (event) => this.handleListClick(event));
         this.searchInput?.addEventListener('input', () => {
@@ -534,6 +595,7 @@ export class InsuranceApp {
         });
 
         this.categoryInput?.addEventListener('change', () => {
+            this.categoryTouched = true;
             if (this.subjectList && this.readSubjectRows().every((entry) => !entry.value.trim())) {
                 this.renderSubjectRows(CATEGORY_TEMPLATES[this.categoryInput.value] || []);
             }
@@ -704,6 +766,14 @@ export class InsuranceApp {
         this.existingBlobId = null;
         this.clearAttachment = false;
         this.fileLabel = '';
+        this.ocrText = '';
+        this.ocrToken += 1;
+        this.categoryTouched = false;
+        this.setOcrBusy(false);
+        this.hideOcrProgress();
+        if (this.ocrConfidence) {
+            this.ocrConfidence.textContent = '';
+        }
         this.modalTitle.textContent = t('Nuevo seguro');
         this.form.reset();
         this.idInput.value = '';
@@ -733,6 +803,14 @@ export class InsuranceApp {
         this.existingBlobId = item.blob_id || null;
         this.clearAttachment = false;
         this.fileLabel = item.blob_id ? (item.metadata?.original_name || '') : '';
+        this.ocrText = item.metadata?.ocr_text || '';
+        this.ocrToken += 1;
+        this.categoryTouched = true;
+        this.setOcrBusy(false);
+        this.hideOcrProgress();
+        if (this.ocrConfidence) {
+            this.ocrConfidence.textContent = '';
+        }
         this.modalTitle.textContent = t('Editar seguro');
         this.form.reset();
         this.idInput.value = item.id;
@@ -782,9 +860,17 @@ export class InsuranceApp {
         this.existingBlobId = null;
         this.clearAttachment = false;
         this.fileLabel = '';
+        this.ocrText = '';
+        this.ocrToken += 1;
+        this.categoryTouched = false;
         this.form?.reset();
         this.subjectList?.replaceChildren();
         this.coveragesList?.replaceChildren();
+        this.setOcrBusy(false);
+        this.hideOcrProgress();
+        if (this.ocrConfidence) {
+            this.ocrConfidence.textContent = '';
+        }
         this.hideError();
         this.renderFileState();
     }
@@ -798,6 +884,218 @@ export class InsuranceApp {
         this.fileCurrent.hidden = !label;
         if (this.fileName) {
             this.fileName.textContent = label;
+        }
+        if (this.ocrRetry) {
+            this.ocrRetry.disabled = this.ocrBusy || !file;
+        }
+    }
+
+    async extractPolicy(file) {
+        if (!file || this.ocrBusy) {
+            return;
+        }
+        if (!isPdfFile(file) && !isImageFile(file)) {
+            this.showError(t('Usa un PDF, JPG, PNG o WEBP.'));
+            return;
+        }
+        if (file.size > 25 * 1024 * 1024) {
+            this.showError(t('El archivo supera los 25 MB.'));
+            return;
+        }
+
+        this.hideError();
+        const token = ++this.ocrToken;
+        this.setOcrBusy(true);
+        this.setOcrProgress(2, t('Preparando archivo…'));
+        if (this.ocrConfidence) {
+            this.ocrConfidence.textContent = '';
+        }
+
+        try {
+            const { text } = await extractDocumentText(file, {
+                onProgress: (percent, stage) => this.reportOcrStage(percent, stage),
+            });
+            if (token !== this.ocrToken || !this.modal?.open) {
+                return;
+            }
+            this.ocrText = String(text || '').slice(0, 20000);
+            const parsed = parseInsuranceText(text || '', { categoryHint: this.categoryInput.value });
+            this.applyParsedPolicy(parsed);
+            this.setOcrConfidence(parsed.confidence);
+            this.options.toast?.(t('Datos detectados. Revísalos antes de guardar.'));
+        } catch (error) {
+            if (token === this.ocrToken) {
+                this.showError(
+                    error?.message === 'unsupported-file'
+                        ? t('Usa un PDF, JPG, PNG o WEBP.')
+                        : (error.message || t('No se pudo leer el archivo. Puedes escribir los datos a mano.')),
+                );
+            }
+        } finally {
+            if (token === this.ocrToken) {
+                this.setOcrBusy(false);
+                this.hideOcrProgress();
+            }
+        }
+    }
+
+    reportOcrStage(percent, stage) {
+        const messages = {
+            preparing: t('Preparando archivo…'),
+            'loading-ocr': t('Cargando OCR…'),
+            'loading-language': t('Cargando idioma…'),
+            initializing: t('Iniciando OCR…'),
+            reading: t('Leyendo texto…'),
+            done: t('Lectura completada.'),
+            'pdf-text': t('Texto extraído del PDF.'),
+        };
+        this.setOcrProgress(percent, messages[stage] || t('Leyendo texto…'));
+    }
+
+    setOcrBusy(busy) {
+        this.ocrBusy = busy;
+        if (this.saveButton) {
+            this.saveButton.disabled = busy;
+        }
+        if (this.ocrRetry) {
+            this.ocrRetry.disabled = busy || !this.fileInput?.files?.length;
+        }
+        this.form?.setAttribute('aria-busy', busy ? 'true' : 'false');
+    }
+
+    setOcrProgress(percent, message) {
+        if (this.ocrProgressWrap) {
+            this.ocrProgressWrap.hidden = false;
+        }
+        if (this.ocrProgressBar) {
+            this.ocrProgressBar.style.width = `${Math.max(0, Math.min(100, percent))}%`;
+        }
+        if (this.ocrPercent) {
+            this.ocrPercent.textContent = `${Math.round(percent)}%`;
+        }
+        if (this.ocrStatus && message) {
+            this.ocrStatus.textContent = message;
+        }
+    }
+
+    hideOcrProgress() {
+        if (this.ocrProgressWrap) {
+            this.ocrProgressWrap.hidden = true;
+        }
+        if (this.ocrProgressBar) {
+            this.ocrProgressBar.style.width = '0%';
+        }
+        if (this.ocrPercent) {
+            this.ocrPercent.textContent = '0%';
+        }
+    }
+
+    setOcrConfidence(confidence) {
+        if (!this.ocrConfidence) {
+            return;
+        }
+        this.ocrConfidence.textContent = confidence > 0
+            ? tf('Confianza de lectura: :percent%', { percent: Math.round(confidence * 100) })
+            : '';
+    }
+
+    fillInput(input, value) {
+        if (!input || !value) {
+            return;
+        }
+        if (!String(input.value || '').trim()) {
+            input.value = value;
+        }
+    }
+
+    applyParsedPolicy(parsed) {
+        if (!parsed) {
+            return;
+        }
+
+        const category = CATEGORIES[parsed.category] ? parsed.category : '';
+        if (category && !this.categoryTouched && !this.editing) {
+            this.categoryInput.value = category;
+            if (this.readSubjectRows().every((entry) => !entry.value.trim())) {
+                this.renderSubjectRows(CATEGORY_TEMPLATES[category] || []);
+            }
+        }
+
+        this.fillInput(this.providerInput, parsed.provider);
+        this.fillInput(this.productInput, parsed.product);
+        this.fillInput(this.policyInput, parsed.policyNumber);
+        this.fillInput(this.memberInput, parsed.memberId);
+        this.fillInput(this.holderInput, parsed.holder);
+        this.fillInput(this.validFromInput, parsed.validFrom);
+        this.fillInput(this.validUntilInput, parsed.validUntil);
+        this.fillInput(this.emergencyPhoneInput, parsed.emergencyPhone);
+        this.fillInput(this.assistancePhoneInput, parsed.assistancePhone);
+        this.fillInput(this.agentNameInput, parsed.agentName);
+        this.fillInput(this.agentPhoneInput, parsed.agentPhone);
+        this.fillInput(this.emailInput, parsed.email);
+        this.fillInput(this.websiteInput, parsed.website);
+        this.fillInput(this.premiumInput, parsed.premium);
+        this.fillInput(this.nextPaymentInput, parsed.nextPaymentDate);
+        this.fillInput(this.insuredSumInput, parsed.insuredSum);
+        this.fillInput(this.deductibleInput, parsed.deductible);
+        this.fillInput(this.notesInput, parsed.notes);
+
+        if (!this.editing && parsed.currency) {
+            this.currencyInput.value = parsed.currency;
+        }
+        if (!this.paymentFrequencyInput.value && parsed.paymentFrequency) {
+            this.paymentFrequencyInput.value = parsed.paymentFrequency;
+        }
+        if (!this.editing && parsed.status && parsed.status !== 'active') {
+            this.statusInput.value = parsed.status;
+        }
+
+        if (!this.titleInput.value.trim()) {
+            const detail = parsed.provider || parsed.product || parsed.holder;
+            this.titleInput.value = [categoryInfo(category || this.categoryInput.value).label, detail]
+                .filter(Boolean)
+                .join(' — ');
+        }
+
+        this.mergeSubjectRows(parsed.subject || []);
+        if (this.readCoverageRows().every((entry) => !entry.name && !entry.amount && !entry.notes)) {
+            this.renderCoverageRows(parsed.coverages || []);
+        }
+    }
+
+    mergeSubjectRows(entries) {
+        if (!entries.length || !this.subjectList) {
+            return;
+        }
+        const rows = () => Array.from(this.subjectList.querySelectorAll('[data-insurance-subject-row]'));
+        let blankRow = rows().find((row) => {
+            const label = row.querySelector('[data-insurance-subject-label]')?.value.trim();
+            const value = row.querySelector('[data-insurance-subject-value]')?.value.trim();
+            return !label && !value;
+        });
+
+        for (const entry of entries) {
+            const label = SUBJECT_LABEL_KEYS[entry.key] || entry.key;
+            const target = rows().find((row) => {
+                return normalizeLine(row.querySelector('[data-insurance-subject-label]')?.value || '') === normalizeLine(label);
+            });
+
+            if (target) {
+                const valueInput = target.querySelector('[data-insurance-subject-value]');
+                if (valueInput && !valueInput.value.trim()) {
+                    valueInput.value = entry.value;
+                }
+                continue;
+            }
+
+            if (blankRow) {
+                blankRow.querySelector('[data-insurance-subject-label]').value = label;
+                blankRow.querySelector('[data-insurance-subject-value]').value = entry.value;
+                blankRow = null;
+                continue;
+            }
+
+            this.addSubjectRow({ label, value: entry.value });
         }
     }
 
@@ -817,6 +1115,9 @@ export class InsuranceApp {
 
     async save(event) {
         event.preventDefault();
+        if (this.ocrBusy) {
+            return;
+        }
         this.hideError();
 
         const title = this.titleInput.value.trim();
@@ -869,6 +1170,12 @@ export class InsuranceApp {
                 claims: previous?.claims || [],
             },
         };
+
+        if (this.ocrText) {
+            metadata.ocr_text = this.ocrText.slice(0, 20000);
+        } else if (file || this.clearAttachment) {
+            delete metadata.ocr_text;
+        }
 
         if (file) {
             metadata.original_name = file.name;

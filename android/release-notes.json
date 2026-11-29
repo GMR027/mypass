@@ -1,18 +1,16 @@
 {
   "es": [
-    "Conexión de un celular con la bóveda por código QR o enlace, sin esperar a que la web siga abierta.",
-    "El código de 6 dígitos sigue disponible como respaldo para versiones anteriores.",
-    "Modo sin conexión: guarda una copia cifrada de documentos, pases, credenciales, carnet médico y seguros en el celular.",
-    "Ajustes permite actualizar la copia, ver el espacio usado y liberar espacio sin borrar tus datos.",
-    "Los archivos que no estén descargados se marcan como “Solo en línea”.",
-    "Se corrigió el límite de intentos que bloqueaba la vinculación y el nombre real del dispositivo."
+    "OCR local para pólizas de seguros: elige un PDF o foto y se completan aseguradora, póliza, vigencia, teléfonos, bien asegurado y coberturas.",
+    "El carnet médico también se lee con OCR para completar titular, aseguradora, póliza, afiliado, médico y vigencia.",
+    "El OCR se ejecuta en tu dispositivo y solo llena los campos vacíos; revisa los datos antes de guardar.",
+    "El texto leído se guarda cifrado y ahora puedes buscar seguros y carnets por su contenido.",
+    "Se unificó el motor OCR de pases, seguros y carnet médico para reutilizar los modelos de español e inglés."
   ],
   "en": [
-    "Connect a phone to the vault with a QR code or link, without keeping the web page open.",
-    "The 6-digit code remains available as a fallback for older versions.",
-    "Offline mode: keeps an encrypted copy of documents, passes, credentials, medical cards, and insurance on the phone.",
-    "Settings lets you refresh the copy, see storage used, and free up space without deleting your data.",
-    "Files that are not downloaded are marked as “Online only.”",
-    "Fixed the attempt limit that blocked pairing and the real device name."
+    "Local OCR for insurance policies: choose a PDF or photo and fill in the insurer, policy, validity, phone numbers, insured property, and coverages.",
+    "The medical card is also read with OCR to fill in the holder, insurer, policy, member ID, doctor, and validity.",
+    "OCR runs on your device and only fills empty fields; review the data before saving.",
+    "The recognized text is stored encrypted, so you can search insurance policies and medical cards by their content.",
+    "The OCR engine is now shared by passes, insurance policies, and medical cards, reusing the Spanish and English models."
   ]
 }

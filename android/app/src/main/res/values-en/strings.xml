@@ -388,6 +388,12 @@
     <string name="status_saving_pass">Saving pass…</string>
     <string name="status_pass_saved">Pass saved to your vault.</string>
     <string name="error_read_pass">The pass could not be read. You can fill it in manually.</string>
+    <string name="status_reading_insurance">Reading the policy…</string>
+    <string name="status_insurance_detected">Data detected. Review it before saving.</string>
+    <string name="error_read_insurance">The policy could not be read. You can enter the data manually.</string>
+    <string name="status_reading_medical_card">Reading the medical card…</string>
+    <string name="status_medical_detected">Data detected. Review it before saving.</string>
+    <string name="error_read_medical_card">The medical card could not be read. You can enter the data manually.</string>
     <string name="error_save_pass">The pass could not be saved.</string>
     <string name="new_flight_pass">New flight pass</string>
     <string name="new_event_pass">New event pass</string>
@@ -666,6 +672,7 @@
     <string name="more_data">More details</string>
     <string name="emergency_notes">Emergency notes</string>
     <string name="medical_attachment_hint">Attach a photo or PDF of the card. It is encrypted before leaving the device.</string>
+    <string name="medical_ocr_hint">OCR runs on your device and only fills empty fields.</string>
     <string name="save_medical_card">Save card</string>
     <string name="status_saving_medical">Saving card…</string>
     <string name="status_medical_saved">Medical card saved.</string>
@@ -1050,6 +1057,7 @@
     <string name="insurance_notes_hint">What to do, what to have ready, insurer instructions…</string>
     <string name="insurance_attachment">Policy</string>
     <string name="insurance_attachment_hint">One file per policy. It is stored encrypted.</string>
+    <string name="insurance_ocr_hint">OCR runs on your device and only fills empty fields.</string>
     <string name="save_insurance">Save insurance</string>
     <string name="insurance_category_health">Health</string>
     <string name="insurance_category_major_medical">Major medical expenses</string>
@@ -1081,6 +1089,8 @@
     <string name="insurance_detail_dependents">Dependents</string>
     <string name="insurance_detail_deductible">Deductible</string>
     <string name="insurance_detail_coinsurance">Coinsurance</string>
+    <string name="insurance_detail_coinsurance_cap">Coinsurance cap</string>
+    <string name="insurance_detail_motor">Engine</string>
     <string name="insurance_detail_vehicle">Vehicle</string>
     <string name="insurance_detail_plate">Plate</string>
     <string name="insurance_detail_vin">VIN / serial</string>

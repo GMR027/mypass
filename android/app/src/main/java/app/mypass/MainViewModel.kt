@@ -309,6 +309,7 @@ data class InsuranceDraft(
     val attachmentName: String? = null,
     val clearAttachment: Boolean = false,
     val isNew: Boolean = true,
+    val ocrText: String = "",
 )
 
 data class MedicalDraft(
@@ -345,6 +346,19 @@ data class MedicalDraft(
     val attachmentName: String? = null,
     val clearAttachment: Boolean = false,
     val isNew: Boolean = true,
+    val ocrText: String = "",
+)
+
+data class InsurancePrefill(
+    val token: Long,
+    val parsed: InsuranceParser.Parsed,
+    val ocrText: String,
+)
+
+data class MedicalPrefill(
+    val token: Long,
+    val parsed: MedicalParser.Parsed,
+    val ocrText: String,
 )
 
 data class PassDraft(
@@ -516,6 +530,10 @@ data class UiState(
     val credentialDraft: CredentialDraft? = null,
     val medicalDraft: MedicalDraft? = null,
     val insuranceDraft: InsuranceDraft? = null,
+    val insurancePrefill: InsurancePrefill? = null,
+    val medicalPrefill: MedicalPrefill? = null,
+    val scanningInsurance: Boolean = false,
+    val scanningMedical: Boolean = false,
     val scanForPass: Boolean = false,
     val scanForTotp: Boolean = false,
     val scanForPairing: Boolean = false,
@@ -2823,6 +2841,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _state.value = _state.value.copy(
             screen = Screen.MedicalEditor,
             medicalDraft = MedicalDraft(),
+            medicalPrefill = null,
+            scanningMedical = false,
             error = null,
             status = null,
         )
@@ -2869,7 +2889,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         ?.takeIf { name -> name.isNotBlank() && name != "null" }
                 },
                 isNew = false,
+                ocrText = item.ocrText,
             ),
+            medicalPrefill = null,
+            scanningMedical = false,
             error = null,
             status = null,
         )
@@ -2879,6 +2902,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _state.value = _state.value.copy(
             screen = Screen.Medical,
             medicalDraft = null,
+            medicalPrefill = null,
+            scanningMedical = false,
             busy = false,
             error = null,
             status = null,
@@ -2891,6 +2916,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             insuranceDraft = InsuranceDraft(
                 subject = insuranceTemplate("auto"),
             ),
+            insurancePrefill = null,
+            scanningInsurance = false,
             error = null,
             status = null,
         )
@@ -2942,7 +2969,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         ?.takeIf { name -> name.isNotBlank() && name != "null" }
                 },
                 isNew = false,
+                ocrText = item.ocrText,
             ),
+            insurancePrefill = null,
+            scanningInsurance = false,
             error = null,
             status = null,
         )
@@ -2952,6 +2982,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _state.value = _state.value.copy(
             screen = Screen.Insurance,
             insuranceDraft = null,
+            insurancePrefill = null,
+            scanningInsurance = false,
             busy = false,
             error = null,
             status = null,
@@ -4211,6 +4243,140 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun analyzeInsuranceAttachment(uri: Uri) {
+        if (_state.value.screen != Screen.InsuranceEditor || _state.value.insuranceDraft == null) {
+            return
+        }
+
+        _state.value = _state.value.copy(
+            busy = true,
+            scanningInsurance = true,
+            insurancePrefill = null,
+            error = null,
+            status = text(R.string.status_reading_insurance),
+        )
+
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val attachment = readAttachment(uri)
+                if (attachment.bytes.size > 25 * 1024 * 1024) {
+                    error(text(R.string.error_file_too_large))
+                }
+                val bitmap = bitmapForOcr(uri, attachment.mime, attachment.bytes)
+                    ?: error(text(R.string.error_read_insurance))
+                val ocrText = runCatching { Ocr.extract(getApplication(), bitmap) }.getOrDefault("")
+                bitmap.recycle()
+                val parsed = InsuranceParser.parse(ocrText)
+                InsurancePrefill(
+                    token = System.nanoTime(),
+                    parsed = parsed,
+                    ocrText = ocrText.take(20000),
+                )
+            }.onSuccess { prefill ->
+                withContext(Dispatchers.Main) {
+                    if (_state.value.screen == Screen.InsuranceEditor && _state.value.insuranceDraft != null) {
+                        _state.value = _state.value.copy(
+                            busy = false,
+                            scanningInsurance = false,
+                            insurancePrefill = prefill,
+                            status = text(R.string.status_insurance_detected),
+                            error = null,
+                        )
+                    } else {
+                        _state.value = _state.value.copy(
+                            busy = false,
+                            scanningInsurance = false,
+                        )
+                    }
+                }
+            }.onFailure { error ->
+                withContext(Dispatchers.Main) {
+                    _state.value = _state.value.copy(
+                        busy = false,
+                        scanningInsurance = false,
+                        status = null,
+                        error = error.message ?: text(R.string.error_read_insurance),
+                    )
+                }
+            }
+        }
+    }
+
+    fun consumeInsurancePrefill() {
+        _state.value = _state.value.copy(insurancePrefill = null)
+    }
+
+    fun analyzeMedicalAttachment(uri: Uri) {
+        if (_state.value.screen != Screen.MedicalEditor || _state.value.medicalDraft == null) {
+            return
+        }
+
+        _state.value = _state.value.copy(
+            busy = true,
+            scanningMedical = true,
+            medicalPrefill = null,
+            error = null,
+            status = text(R.string.status_reading_medical_card),
+        )
+
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val attachment = readAttachment(uri)
+                if (attachment.bytes.size > 25 * 1024 * 1024) {
+                    error(text(R.string.error_file_too_large))
+                }
+                val bitmap = bitmapForOcr(uri, attachment.mime, attachment.bytes)
+                    ?: error(text(R.string.error_read_medical_card))
+                val ocrText = runCatching { Ocr.extract(getApplication(), bitmap) }.getOrDefault("")
+                bitmap.recycle()
+                val parsed = MedicalParser.parse(ocrText)
+                MedicalPrefill(
+                    token = System.nanoTime(),
+                    parsed = parsed,
+                    ocrText = ocrText.take(20000),
+                )
+            }.onSuccess { prefill ->
+                withContext(Dispatchers.Main) {
+                    if (_state.value.screen == Screen.MedicalEditor && _state.value.medicalDraft != null) {
+                        _state.value = _state.value.copy(
+                            busy = false,
+                            scanningMedical = false,
+                            medicalPrefill = prefill,
+                            status = text(R.string.status_medical_detected),
+                            error = null,
+                        )
+                    } else {
+                        _state.value = _state.value.copy(
+                            busy = false,
+                            scanningMedical = false,
+                        )
+                    }
+                }
+            }.onFailure { error ->
+                withContext(Dispatchers.Main) {
+                    _state.value = _state.value.copy(
+                        busy = false,
+                        scanningMedical = false,
+                        status = null,
+                        error = error.message ?: text(R.string.error_read_medical_card),
+                    )
+                }
+            }
+        }
+    }
+
+    fun consumeMedicalPrefill() {
+        _state.value = _state.value.copy(medicalPrefill = null)
+    }
+
+    private fun bitmapForOcr(uri: Uri, mime: String, bytes: ByteArray): Bitmap? {
+        if (mime.contains("pdf", ignoreCase = true)) {
+            return getApplication<Application>().contentResolver.openFileDescriptor(uri, "r")
+                ?.use { renderPdfFirstPage(it) }
+        }
+        return decodeSampledByteArray(bytes, 2400)
+    }
+
     fun saveMedicalCard(draft: MedicalDraft) {
         if (!draft.isNew && !requireOnlineForEdit(draft.itemId)) {
             return
@@ -4333,6 +4499,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     .put("organ_donor", draft.organDonor)
                     .put("notes", draft.notes.trim())
                 metadata.put("medical", medicalJson)
+                applyOcrText(metadata, draft.ocrText, draft.clearAttachment, draft.attachmentUri != null)
 
                 var localPath = existing?.localPath
                 var blobId = existing?.blobId
@@ -4546,6 +4713,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     .put("claims", claimArray)
                     .put("reminder_days", draft.reminderDays.coerceIn(1, 90))
                 metadata.put("insurance", insuranceJson)
+                applyOcrText(metadata, draft.ocrText, draft.clearAttachment, draft.attachmentUri != null)
 
                 var localPath = existing?.localPath
                 var blobId = existing?.blobId
@@ -4739,6 +4907,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val name: String,
         val mime: String,
     )
+
+    private fun applyOcrText(
+        metadata: JSONObject,
+        ocrText: String,
+        clearAttachment: Boolean,
+        hasNewAttachment: Boolean,
+    ) {
+        if (ocrText.isNotBlank()) {
+            metadata.put("ocr_text", ocrText.take(20000))
+        } else if (clearAttachment || hasNewAttachment) {
+            metadata.remove("ocr_text")
+        }
+    }
 
     private fun readAttachment(uri: Uri): PickedAttachment {
         val resolver = getApplication<Application>().contentResolver

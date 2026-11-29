@@ -17,11 +17,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -68,7 +70,40 @@ fun InsuranceEditorScreen(state: UiState, viewModel: MainViewModel) {
     var attachmentUri by remember(source) { mutableStateOf(source.attachmentUri) }
     var attachmentName by remember(source) { mutableStateOf(source.attachmentName ?: source.existingAttachmentName) }
     var clearAttachment by remember(source) { mutableStateOf(source.clearAttachment) }
+    var ocrText by remember(source) { mutableStateOf(source.ocrText) }
+    var categoryTouched by remember(source) { mutableStateOf(!source.isNew) }
+    var appliedPrefill by remember(source) { mutableStateOf(0L) }
     val context = LocalContext.current
+    val insuranceWord = stringResource(R.string.insurance_fallback_title)
+    val detailLabels = mapOf(
+        "vehicle" to stringResource(R.string.insurance_detail_vehicle),
+        "plate" to stringResource(R.string.insurance_detail_plate),
+        "vin" to stringResource(R.string.insurance_detail_vin),
+        "engine" to stringResource(R.string.insurance_detail_motor),
+        "color" to stringResource(R.string.insurance_detail_color),
+        "use" to stringResource(R.string.insurance_detail_use),
+        "address" to stringResource(R.string.insurance_detail_address),
+        "property_type" to stringResource(R.string.insurance_detail_property_type),
+        "contents" to stringResource(R.string.insurance_detail_contents),
+        "mortgage" to stringResource(R.string.insurance_detail_mortgage),
+        "beneficiaries" to stringResource(R.string.insurance_detail_beneficiaries),
+        "destination" to stringResource(R.string.insurance_detail_destination),
+        "travel_dates" to stringResource(R.string.insurance_detail_travel_dates),
+        "passengers" to stringResource(R.string.insurance_detail_passengers),
+        "pet" to stringResource(R.string.insurance_detail_pet),
+        "species" to stringResource(R.string.insurance_detail_species),
+        "breed" to stringResource(R.string.insurance_detail_breed),
+        "microchip" to stringResource(R.string.insurance_detail_microchip),
+        "business" to stringResource(R.string.insurance_detail_business),
+        "activity" to stringResource(R.string.insurance_detail_activity),
+        "plan" to stringResource(R.string.insurance_detail_plan),
+        "network" to stringResource(R.string.insurance_detail_network),
+        "dependents" to stringResource(R.string.insurance_detail_dependents),
+        "deductible" to stringResource(R.string.insurance_detail_deductible),
+        "coinsurance" to stringResource(R.string.insurance_detail_coinsurance),
+        "coinsurance_cap" to stringResource(R.string.insurance_detail_coinsurance_cap),
+        "sum" to stringResource(R.string.insurance_detail_sum),
+    )
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
@@ -76,7 +111,69 @@ fun InsuranceEditorScreen(state: UiState, viewModel: MainViewModel) {
             attachmentName = uri.lastPathSegment?.substringAfterLast('/')
                 ?: context.getString(R.string.insurance_attachment)
             clearAttachment = false
+            ocrText = ""
+            viewModel.analyzeInsuranceAttachment(uri)
         }
+    }
+
+    LaunchedEffect(state.insurancePrefill?.token) {
+        val prefill = state.insurancePrefill ?: return@LaunchedEffect
+        if (prefill.token == appliedPrefill) {
+            return@LaunchedEffect
+        }
+        appliedPrefill = prefill.token
+        val parsed = prefill.parsed
+
+        if (source.isNew && !categoryTouched && parsed.category != "other") {
+            category = parsed.category
+            if (subject.all { it.value.isBlank() }) {
+                subject = viewModel.insuranceTemplate(parsed.category)
+            }
+        }
+        title = title.ifBlank {
+            val detail = parsed.provider.ifBlank { parsed.product }
+            listOf(insuranceWord, detail).filter { it.isNotBlank() }.joinToString(" — ")
+        }
+        provider = provider.ifBlank { parsed.provider }
+        product = product.ifBlank { parsed.product }
+        policyNumber = policyNumber.ifBlank { parsed.policyNumber }
+        memberId = memberId.ifBlank { parsed.memberId }
+        holder = holder.ifBlank { parsed.holder }
+        validFrom = validFrom.ifBlank { parsed.validFrom }
+        validUntil = validUntil.ifBlank { parsed.validUntil }
+        emergencyPhone = emergencyPhone.ifBlank { parsed.emergencyPhone }
+        assistancePhone = assistancePhone.ifBlank { parsed.assistancePhone }
+        agentName = agentName.ifBlank { parsed.agentName }
+        agentPhone = agentPhone.ifBlank { parsed.agentPhone }
+        email = email.ifBlank { parsed.email }
+        website = website.ifBlank { parsed.website }
+        premium = premium.ifBlank { parsed.premium }
+        nextPaymentDate = nextPaymentDate.ifBlank { parsed.nextPaymentDate }
+        insuredSum = insuredSum.ifBlank { parsed.insuredSum }
+        deductible = deductible.ifBlank { parsed.deductible }
+        notes = notes.ifBlank { parsed.notes }
+        if (parsed.currency.isNotBlank() && source.isNew) {
+            currency = parsed.currency
+        }
+        if (paymentFrequency.isBlank() && parsed.paymentFrequency.isNotBlank()) {
+            paymentFrequency = parsed.paymentFrequency
+        }
+        if (source.isNew && parsed.status.isNotBlank() && parsed.status != "active" && status == "active") {
+            status = parsed.status
+        }
+        subject = mergeInsuranceSubjects(subject, parsed.subject, detailLabels)
+        if (coverages.all { it.name.isBlank() && it.amount.isBlank() && it.notes.isBlank() }) {
+            coverages = parsed.coverages.map {
+                UiInsuranceCoverage(
+                    id = java.util.UUID.randomUUID().toString(),
+                    name = it.name,
+                    amount = it.amount,
+                    notes = it.notes,
+                )
+            }
+        }
+        ocrText = prefill.ocrText
+        viewModel.consumeInsurancePrefill()
     }
 
     val draft = InsuranceDraft(
@@ -115,6 +212,7 @@ fun InsuranceEditorScreen(state: UiState, viewModel: MainViewModel) {
         attachmentName = attachmentName,
         clearAttachment = clearAttachment,
         isNew = source.isNew,
+        ocrText = ocrText,
     )
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -164,6 +262,7 @@ fun InsuranceEditorScreen(state: UiState, viewModel: MainViewModel) {
                             insuranceCategoryValues.forEach { value ->
                                 MpFilterChip(insuranceCategoryLabel(value), category == value) {
                                     category = value
+                                    categoryTouched = true
                                     if (subject.all { it.value.isBlank() }) {
                                         subject = viewModel.insuranceTemplate(value)
                                     }
@@ -469,6 +568,7 @@ fun InsuranceEditorScreen(state: UiState, viewModel: MainViewModel) {
                                         attachmentUri = null
                                         attachmentName = null
                                         clearAttachment = true
+                                        ocrText = ""
                                     },
                                     variant = MpButtonVariant.Quiet,
                                     compact = true,
@@ -485,8 +585,21 @@ fun InsuranceEditorScreen(state: UiState, viewModel: MainViewModel) {
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
+                        if (state.scanningInsurance) {
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            Text(
+                                text = stringResource(R.string.status_reading_insurance),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MpColors.Primary,
+                            )
+                        }
                         Text(
                             text = stringResource(R.string.insurance_attachment_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MpColors.OnSurfaceVariant,
+                        )
+                        Text(
+                            text = stringResource(R.string.insurance_ocr_hint),
                             style = MaterialTheme.typography.bodySmall,
                             color = MpColors.OnSurfaceVariant,
                         )
@@ -506,6 +619,42 @@ fun InsuranceEditorScreen(state: UiState, viewModel: MainViewModel) {
             }
         }
     }
+}
+
+private fun mergeInsuranceSubjects(
+    existing: List<UiInsuranceSubject>,
+    entries: List<InsuranceParser.Subject>,
+    labels: Map<String, String>,
+): List<UiInsuranceSubject> {
+    val result = existing.toMutableList()
+    var blankIndex = result.indexOfFirst { it.label.isBlank() && it.value.isBlank() }
+    for (entry in entries) {
+        val label = labels[entry.key] ?: entry.key
+        val index = result.indexOfFirst {
+            DocumentFields.normalizeLine(it.label) == DocumentFields.normalizeLine(label)
+        }
+        when {
+            index >= 0 -> {
+                if (result[index].value.isBlank()) {
+                    result[index] = result[index].copy(value = entry.value)
+                }
+            }
+            blankIndex >= 0 -> {
+                result[blankIndex] = result[blankIndex].copy(label = label, value = entry.value)
+                blankIndex = -1
+            }
+            else -> {
+                result.add(
+                    UiInsuranceSubject(
+                        id = java.util.UUID.randomUUID().toString(),
+                        label = label,
+                        value = entry.value,
+                    ),
+                )
+            }
+        }
+    }
+    return result
 }
 
 @Composable

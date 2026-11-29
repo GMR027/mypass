@@ -388,6 +388,12 @@
     <string name="status_saving_pass">Guardando el pase…</string>
     <string name="status_pass_saved">Pase guardado en tu bóveda.</string>
     <string name="error_read_pass">No se pudo leer el pase. Puedes escribirlo a mano.</string>
+    <string name="status_reading_insurance">Leyendo la póliza…</string>
+    <string name="status_insurance_detected">Datos detectados. Revísalos antes de guardar.</string>
+    <string name="error_read_insurance">No se pudo leer la póliza. Puedes escribir los datos a mano.</string>
+    <string name="status_reading_medical_card">Leyendo el carnet…</string>
+    <string name="status_medical_detected">Datos detectados. Revísalos antes de guardar.</string>
+    <string name="error_read_medical_card">No se pudo leer el carnet. Puedes escribir los datos a mano.</string>
     <string name="error_save_pass">No se pudo guardar el pase.</string>
     <string name="new_flight_pass">Nuevo pase de vuelo</string>
     <string name="new_event_pass">Nuevo pase de evento</string>
@@ -666,6 +672,7 @@
     <string name="more_data">Más datos</string>
     <string name="emergency_notes">Notas para emergencias</string>
     <string name="medical_attachment_hint">Adjunta una foto o PDF del carnet. Se cifra antes de salir del dispositivo.</string>
+    <string name="medical_ocr_hint">El OCR se ejecuta en tu dispositivo y solo llena los campos vacíos.</string>
     <string name="save_medical_card">Guardar carnet</string>
     <string name="status_saving_medical">Guardando carnet…</string>
     <string name="status_medical_saved">Carnet médico guardado.</string>
@@ -1050,6 +1057,7 @@
     <string name="insurance_notes_hint">Qué hacer, qué tener a mano, instrucciones de la aseguradora…</string>
     <string name="insurance_attachment">Póliza</string>
     <string name="insurance_attachment_hint">Un solo archivo por seguro. Se guarda cifrado.</string>
+    <string name="insurance_ocr_hint">El OCR se ejecuta en tu dispositivo y solo llena los campos vacíos.</string>
     <string name="save_insurance">Guardar seguro</string>
     <string name="insurance_category_health">Salud</string>
     <string name="insurance_category_major_medical">Gastos médicos mayores</string>
@@ -1081,6 +1089,8 @@
     <string name="insurance_detail_dependents">Dependientes</string>
     <string name="insurance_detail_deductible">Deducible</string>
     <string name="insurance_detail_coinsurance">Coaseguro</string>
+    <string name="insurance_detail_coinsurance_cap">Tope de coaseguro</string>
+    <string name="insurance_detail_motor">Motor</string>
     <string name="insurance_detail_vehicle">Vehículo</string>
     <string name="insurance_detail_plate">Placas</string>
     <string name="insurance_detail_vin">Serie / VIN</string>
