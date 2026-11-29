@@ -218,6 +218,10 @@
                             <x-icon name="edit" class="text-[19px]" />
                             {{ __('Editar pase') }}
                         </button>
+                        <button id="pass-delete" type="button" class="mp-btn mp-btn-danger mp-btn-sm">
+                            <x-icon name="delete" class="text-[19px]" />
+                            {{ __('Eliminar pase') }}
+                        </button>
                     </div>
 
                     <div class="mt-4 flex items-center justify-between border-t border-outline-variant/50 pt-3 text-[12px] text-on-surface-variant">

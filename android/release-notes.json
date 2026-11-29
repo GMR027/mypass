@@ -1,16 +1,16 @@
 {
   "es": [
-    "OCR local para pólizas de seguros: elige un PDF o foto y se completan aseguradora, póliza, vigencia, teléfonos, bien asegurado y coberturas.",
-    "El carnet médico también se lee con OCR para completar titular, aseguradora, póliza, afiliado, médico y vigencia.",
-    "El OCR se ejecuta en tu dispositivo y solo llena los campos vacíos; revisa los datos antes de guardar.",
-    "El texto leído se guarda cifrado y ahora puedes buscar seguros y carnets por su contenido.",
-    "Se unificó el motor OCR de pases, seguros y carnet médico para reutilizar los modelos de español e inglés."
+    "Los avisos de pases vencidos se muestran una sola vez y desaparecen de la campana al leerlos.",
+    "Ahora puedes eliminar pases vencidos desde el archivo, tanto en web como en Android.",
+    "Los pases vencidos hace más de 6 meses se mueven automáticamente a la papelera y se eliminan definitivamente 30 días después.",
+    "La papelera se depura automáticamente cada día, aunque no la abras.",
+    "Se corrigió el acceso al detalle y al borrado de pases archivados en Android."
   ],
   "en": [
-    "Local OCR for insurance policies: choose a PDF or photo and fill in the insurer, policy, validity, phone numbers, insured property, and coverages.",
-    "The medical card is also read with OCR to fill in the holder, insurer, policy, member ID, doctor, and validity.",
-    "OCR runs on your device and only fills empty fields; review the data before saving.",
-    "The recognized text is stored encrypted, so you can search insurance policies and medical cards by their content.",
-    "The OCR engine is now shared by passes, insurance policies, and medical cards, reusing the Spanish and English models."
+    "Expired pass notifications are shown only once and disappear from the bell after they are read.",
+    "You can now delete expired passes from the archive on both web and Android.",
+    "Passes expired more than 6 months ago are automatically moved to the trash and permanently deleted 30 days later.",
+    "The trash is cleaned up automatically every day, even if you never open it.",
+    "Fixed access to the details and deletion of archived passes on Android."
   ]
 }

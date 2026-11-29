@@ -2368,7 +2368,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun refreshNotificationsAndUpdates() {
-        markExpiryNotificationsSeen()
         refreshNotifications()
         refreshFamily()
         checkForUpdates(manual = true)

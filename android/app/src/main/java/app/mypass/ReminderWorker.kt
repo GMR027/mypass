@@ -12,11 +12,19 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
 class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val context = applicationContext
+        val store = VaultStore(context)
+        val today = LocalDate.now()
+
+        withContext(Dispatchers.IO) {
+            PassRetention.cleanup(context, today)
+        }
 
         if (
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
@@ -25,21 +33,40 @@ class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWork
             return Result.success()
         }
 
-        val today = LocalDate.now()
+        val notificationStore = NotificationStore(context)
+        val notifiedKeys = notificationStore.notifiedExpiryKeys()
+        val validNotificationKeys = mutableSetOf<String>()
+        val validReadKeys = mutableSetOf<String>()
+        val newNotificationKeys = mutableSetOf<String>()
         var expired = 0
         var soon = 0
 
-        for (item in VaultStore(context).allItems()) {
+        for (item in store.allItems()) {
             if (item.state == "trashed" || item.type == "insurance") {
                 continue
             }
-            val days = expiryDays(item.expiresAt, today) ?: continue
+            val expiresAt = item.expiresAt ?: continue
+            val days = expiryDays(expiresAt, today) ?: continue
+            if (days > 7) {
+                continue
+            }
+
+            validReadKeys.add(expiryNotificationId(item.id, expiresAt))
+            val notificationKey = expirySystemNotificationKey(item.id, expiresAt, days)
+            validNotificationKeys.add(notificationKey)
+            if (notificationKey in notifiedKeys) {
+                continue
+            }
+
             if (days < 0) {
                 expired += 1
-            } else if (days <= 7) {
+            } else {
                 soon += 1
             }
+            newNotificationKeys.add(notificationKey)
         }
+
+        notificationStore.pruneExpiryKeys(validNotificationKeys, validReadKeys)
 
         if (expired == 0 && soon == 0) {
             return Result.success()
@@ -95,6 +122,7 @@ class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWork
             .build()
 
         manager.notify(2001, notification)
+        notificationStore.markExpiryNotified(newNotificationKeys)
         return Result.success()
     }
 }

@@ -891,6 +891,7 @@ class WalletApp {
         this.downloadButton = document.getElementById('pass-download');
         this.printButton = document.getElementById('pass-print');
         this.editButton = document.getElementById('pass-edit');
+        this.deleteButton = document.getElementById('pass-delete');
         this.quickPresent = document.getElementById('pass-quick-present');
         this.nextCard = document.getElementById('pass-next');
         this.nextTitle = document.getElementById('pass-next-title');
@@ -976,6 +977,7 @@ class WalletApp {
         this.printButton?.addEventListener('click', () => this.printSelected());
         this.shareButton?.addEventListener('click', () => this.shareSelected());
         this.editButton?.addEventListener('click', () => this.editSelected());
+        this.deleteButton?.addEventListener('click', () => this.deleteSelected());
         this.archiveToggle?.addEventListener('click', () => this.toggleArchive());
 
         document.getElementById('pass-presentation-close')?.addEventListener('click', () => this.closePresentation());
@@ -1253,6 +1255,9 @@ class WalletApp {
             this.printButton.disabled = true;
             this.shareButton.disabled = true;
             this.editButton.disabled = true;
+            if (this.deleteButton) {
+                this.deleteButton.disabled = true;
+            }
             if (this.mapButton) {
                 this.mapButton.hidden = true;
             }
@@ -1291,6 +1296,9 @@ class WalletApp {
         this.downloadButton.disabled = false;
         this.printButton.disabled = false;
         this.editButton.disabled = false;
+        if (this.deleteButton) {
+            this.deleteButton.disabled = false;
+        }
         this.shareButton.disabled = !shareAllowed;
         this.shareButton.title = shareAllowed ? '' : t('Agrega un contacto de confianza para compartir.');
 
@@ -1336,6 +1344,14 @@ class WalletApp {
                 }
             });
             card.appendChild(button);
+
+            const remove = el('button', 'mt-2 inline-flex min-h-10 items-center gap-1 self-start text-sm font-semibold text-error hover:underline');
+            remove.type = 'button';
+            remove.appendChild(icon('delete', 'text-[18px]'));
+            remove.appendChild(document.createTextNode(t('Eliminar pase')));
+            remove.addEventListener('click', () => this.options.deleteItem?.(entry.item, remove));
+            card.appendChild(remove);
+
             this.archive.appendChild(card);
         }
     }
@@ -1675,6 +1691,14 @@ class WalletApp {
             return;
         }
         this.options.openGenerator(entry.pass.category, entry.item, entry.pass);
+    }
+
+    deleteSelected() {
+        const entry = this.selectedEntry();
+        if (!entry) {
+            return;
+        }
+        this.options.deleteItem?.(entry.item, this.deleteButton);
     }
 
     reset() {

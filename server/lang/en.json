@@ -1723,5 +1723,8 @@
   "Seguro por vencer": "Insurance expiring",
   "Tu póliza vence hoy.": "Your policy expires today.",
   "Tu póliza vence en :days días.": "Your policy expires in :days days.",
-  "Tope de coaseguro": "Coinsurance cap"
+  "Tope de coaseguro": "Coinsurance cap",
+  "¿Eliminar este pase?": "Delete this pass?",
+  "El pase se moverá a la papelera y dejará de estar disponible en tu bóveda.": "The pass will be moved to the trash and will no longer be available in your vault.",
+  "Eliminar pase": "Delete pass"
 }

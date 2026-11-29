@@ -78,6 +78,7 @@ Bóveda personal cifrada para boletos, documentos y tarjetas. Android + web, con
 - El carnet médico también lee su foto o PDF con OCR para completar titular, aseguradora, póliza, afiliado, médico y vigencia.
 - El carnet médico puede vincularse a una póliza de salud o gastos médicos mayores para mostrar sus datos actualizados.
 - Recordatorios de seguros para vigencia y próximo pago, configurables a 1, 7, 15 o 30 días antes, con notificación local en Android, aviso dentro de la sección Seguros y Web Push a 7 días de la vigencia cuando el usuario tiene avisos activos.
+- Pases vencidos: aviso único, borrado manual desde el archivo y limpieza automática a los 6 meses; la papelera se vacía definitivamente a los 30 días.
 - Tablet: Xiaomi Pad 6, Android 13 (API 33), sin biometría fuerte.
 
 ## Requisitos locales

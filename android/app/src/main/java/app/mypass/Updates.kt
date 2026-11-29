@@ -211,6 +211,28 @@ class NotificationStore(context: Context) {
         prefs.edit().putStringSet(KEY_EXPIRY_READ, updated).apply()
     }
 
+    fun notifiedExpiryKeys(): Set<String> {
+        return prefs.getStringSet(KEY_EXPIRY_NOTIFIED, emptySet()).orEmpty().toSet()
+    }
+
+    fun markExpiryNotified(keys: Set<String>) {
+        if (keys.isEmpty()) {
+            return
+        }
+
+        val updated = notifiedExpiryKeys() + keys
+        prefs.edit().putStringSet(KEY_EXPIRY_NOTIFIED, updated).apply()
+    }
+
+    fun pruneExpiryKeys(validNotificationKeys: Set<String>, validReadKeys: Set<String>) {
+        val notified = notifiedExpiryKeys()
+        val read = readExpiryIds()
+        prefs.edit()
+            .putStringSet(KEY_EXPIRY_NOTIFIED, notified.intersect(validNotificationKeys))
+            .putStringSet(KEY_EXPIRY_READ, read.intersect(validReadKeys))
+            .apply()
+    }
+
     fun promptedFamilyKeys(): Set<String> {
         return prefs.getStringSet(KEY_FAMILY_PROMPTED, emptySet()).orEmpty().toSet()
     }
@@ -243,6 +265,7 @@ class NotificationStore(context: Context) {
 
     private companion object {
         const val KEY_EXPIRY_READ = "expiry_read"
+        const val KEY_EXPIRY_NOTIFIED = "expiry_notified"
         const val KEY_FAMILY_PROMPTED = "family_prompted"
         const val KEY_NOTIFIED_IDS = "notified_ids"
         const val KEY_UPDATE_NOTIFIED = "update_notified"

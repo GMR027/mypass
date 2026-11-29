@@ -1060,6 +1060,7 @@ fun PassesScreen(state: UiState, viewModel: MainViewModel) {
                                     revealSelectedPass()
                                 }
                             },
+                            onDelete = { deleteItem = item },
                         )
                     }
                 }
@@ -1640,6 +1641,7 @@ internal fun PassCompactCard(
     headerOnly: Boolean = false,
     shared: Boolean = false,
     onClick: () -> Unit,
+    onDelete: (() -> Unit)? = null,
 ) {
     val pass = item.pass ?: return
     val cardBackground = Modifier.passCardBackground(pass)
@@ -1697,6 +1699,21 @@ internal fun PassCompactCard(
                     style = MaterialTheme.typography.labelSmall,
                     color = MpColors.OnSurfaceVariant,
                 )
+                onDelete?.let { delete ->
+                    TextButton(
+                        onClick = delete,
+                        modifier = Modifier.align(Alignment.End),
+                    ) {
+                        Icon(
+                            Icons.Filled.Delete,
+                            contentDescription = null,
+                            tint = MpColors.Error,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.delete), color = MpColors.Error)
+                    }
+                }
             }
         }
     }

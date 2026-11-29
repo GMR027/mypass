@@ -101,6 +101,9 @@ fun notificationEntries(state: UiState): List<NotificationEntry> {
         }
 
         val id = expiryNotificationId(item.id, item.expiresAt ?: return@forEach)
+        if (id in state.expiryReadIds) {
+            return@forEach
+        }
         val detail = when {
             days < -1 -> context.getString(R.string.notification_expired_days_ago, -days)
             days == -1L -> context.getString(R.string.notification_expired_yesterday)
@@ -113,7 +116,7 @@ fun notificationEntries(state: UiState): List<NotificationEntry> {
             kind = if (days < 0) NotificationKind.Expired else NotificationKind.Expiring,
             title = item.title.ifBlank { context.getString(R.string.document) },
             detail = detail,
-            read = id in state.expiryReadIds,
+            read = false,
             itemId = item.id,
             itemType = item.type,
             createdAt = item.expiresAt,

@@ -3781,10 +3781,13 @@ async function downloadItem(item, button) {
     }
 }
 
-async function deleteItem(item, button) {
+async function deleteItem(item, button, options = {}) {
+    const isPass = options.pass || Boolean(item.metadata?.pass);
     const confirmed = await confirmAction({
-        title: t('¿Eliminar este documento?'),
-        message: t('El documento se moverá a la papelera y dejará de estar disponible en tu bóveda.'),
+        title: isPass ? t('¿Eliminar este pase?') : t('¿Eliminar este documento?'),
+        message: isPass
+            ? t('El pase se moverá a la papelera y dejará de estar disponible en tu bóveda.')
+            : t('El documento se moverá a la papelera y dejará de estar disponible en tu bóveda.'),
         acceptLabel: t('Eliminar'),
     });
 
@@ -4676,6 +4679,7 @@ if (app) {
         canShare: () => acceptedContacts.length > 0,
         openShare: (item) => openShareModal(item),
         openGenerator: (category, item, pass) => passGenerator?.open(category, item, pass),
+        deleteItem: (item, button) => deleteItem(item, button, { pass: true }),
         toast: (message) => showToast(message),
     });
 

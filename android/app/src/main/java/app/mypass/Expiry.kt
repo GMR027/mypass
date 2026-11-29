@@ -30,3 +30,8 @@ internal fun expiryDays(value: String?, today: LocalDate = LocalDate.now()): Lon
 internal fun expiryNotificationId(itemId: String, expiresAt: String): String {
     return "expiry:$itemId:$expiresAt"
 }
+
+internal fun expirySystemNotificationKey(itemId: String, expiresAt: String, days: Long): String {
+    val stage = if (days < 0) "expired" else "soon"
+    return "expiry-notify:$itemId:$expiresAt:$stage"
+}
