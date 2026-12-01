@@ -46,7 +46,7 @@ Bóveda personal cifrada para boletos, documentos y tarjetas. Android + web, con
   - aviso de documentos por vencer;
   - página de inicio pública;
   - interfaz completa en español e inglés, con selector de idioma.
-- Pruebas de API y de navegador pasando (110 pruebas, 569 aserciones).
+- Pruebas de API y de navegador pasando (152 pruebas, 736 aserciones).
 - App Android en Kotlin + Compose, instalada en la tablet de pruebas.
 - Billetera de pases con pestañas Documentos, Pases, Familia y Dispositivos.
 - Generador de pases con OCR local (Tesseract.js), PDF.js, ZXing y códigos QR/PDF417/Aztec/Code 128.
@@ -68,6 +68,7 @@ Bóveda personal cifrada para boletos, documentos y tarjetas. Android + web, con
 - Web instalable como PWA con share target para recibir archivos compartidos.
 - Campana con avisos de envíos, solicitudes de contacto y actualizaciones de la app, además de Web Push para recibirlos con la app cerrada.
 - Bandeja de Enviados en Familia con estado de cada pase o documento, y distintivo “Compartido” en las tarjetas.
+- Panel de administración con resumen, soporte de usuarios, avisos por campana/Web Push y auditoría de acciones. Solo metadatos: no muestra documentos ni llaves.
 - Ventana de confirmación al recibir un pase, contacto o solicitud de documento, con opciones para aceptar, rechazar o bloquear.
 - Android consulta avisos en segundo plano cada 15 minutos y muestra notificaciones del sistema aunque la app esté cerrada; la web usa Web Push inmediato.
 - Estilos móviles corregidos para pantallas de 360–412 dp, modo fácil y tarjetas de contacto.
@@ -106,6 +107,8 @@ Para los avisos Web Push de la PWA, genera las llaves VAPID con `php artisan myp
 
 El chart incluye un CronJob diario (`mypass:insurance-reminders`) que crea el aviso en la campana y envía Web Push cuando una póliza de seguro vence en los próximos 7 días.
 
+También incluye un CronJob cada minuto (`mypass:send-announcements`) que procesa por lotes los avisos creados desde el panel de administración.
+
 En Android, los avisos se consultan cada 15 minutos con WorkManager y se muestran como notificación del sistema. En la web, el usuario debe activar los avisos desde la campana; en iPhone/iPad, Web Push requiere instalar la PWA en la pantalla de inicio (iOS 16.4 o posterior).
 
 ## Backend
@@ -138,6 +141,40 @@ php artisan test
 ```
 
 Las pruebas usan `mypass_test` mediante `server/.env.testing`, también fuera de Git.
+
+## Panel de administración
+
+El panel vive en `/admin` y requiere que la cuenta tenga `is_admin`, correo verificado y la app de autenticación (TOTP) confirmada. Las sesiones y acciones del panel no se mezclan con los datos de la bóveda: solo se muestran metadatos.
+
+Para dar acceso a una cuenta:
+
+```bash
+cd server
+php artisan mypass:admin correo@ejemplo.com
+php artisan mypass:admin --list
+```
+
+Para retirar el acceso:
+
+```bash
+php artisan mypass:admin correo@ejemplo.com --revoke
+```
+
+No se puede revocar al último administrador. Si pierdes tu propio TOTP y tus códigos de recuperación, usa la consola del servidor:
+
+```bash
+php artisan mypass:user:reset-2fa correo@ejemplo.com
+```
+
+Desde el panel puedes buscar usuarios, revisar sus dispositivos y almacenamiento, reenviar la verificación, enviar un restablecimiento de contraseña, solicitar un reset de 2FA por correo, cerrar sesiones, revocar dispositivos, suspender o reactivar cuentas. Cada acción queda en `admin_audit_logs`.
+
+Los avisos se crean en `/admin/announcements/create`, se pueden probar solo con tu cuenta y se envían a la campana y Web Push. El proceso `mypass:send-announcements` los manda por lotes; en el clúster lo ejecuta el CronJob `mypass-announcement-sender` cada minuto. No se envían correos masivos y el enlace del aviso debe ser una ruta interna.
+
+La métrica de actividad empieza a contar con el despliegue. Para rellenarla una vez con las señales existentes:
+
+```bash
+php artisan mypass:backfill-last-active
+```
 
 ## Android
 

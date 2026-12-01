@@ -16,6 +16,26 @@
             <p class="mp-alert mp-alert-success mb-5" role="status">{{ session('status') }}</p>
         @endif
 
+        @if ($user->isAdmin())
+            <section class="mp-card mp-card-pad mb-5 border-primary/20 bg-primary-fixed/30">
+                <div class="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+                    <div class="flex items-start gap-4">
+                        <span class="mp-icon-tile">
+                            <x-icon name="admin_panel_settings" class="text-[24px]" filled />
+                        </span>
+                        <div>
+                            <h2 class="mp-title-sm">{{ __('Panel de administración') }}</h2>
+                            <p class="mp-hint mt-1">{{ __('Revisa usuarios, responde solicitudes de soporte y envía avisos a la plataforma.') }}</p>
+                        </div>
+                    </div>
+                    <a href="{{ route('admin.dashboard') }}" class="mp-btn mp-btn-primary shrink-0">
+                        <x-icon name="arrow_forward" class="text-[20px]" />
+                        {{ __('Abrir panel') }}
+                    </a>
+                </div>
+            </section>
+        @endif
+
         <section class="mp-card mp-card-pad mb-5">
             <div class="flex flex-col gap-5 sm:flex-row sm:items-center">
                 <div class="relative h-24 w-24 shrink-0">

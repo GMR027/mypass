@@ -1,5 +1,9 @@
 <?php
 
+use App\Http\Controllers\Admin\AnnouncementController;
+use App\Http\Controllers\Admin\AuditLogController;
+use App\Http\Controllers\Admin\DashboardController;
+use App\Http\Controllers\Admin\UserController as AdminUserController;
 use App\Http\Controllers\Api\V1\BlobController;
 use App\Http\Controllers\Api\V1\ContactController;
 use App\Http\Controllers\Api\V1\DeviceController;
@@ -14,6 +18,7 @@ use App\Http\Controllers\LanguageController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\SecurityController;
+use App\Http\Controllers\TwoFactorResetController;
 use App\Http\Controllers\VaultRecoveryController;
 use App\Models\VaultItem;
 use Illuminate\Support\Facades\Route;
@@ -36,7 +41,15 @@ Route::view('/terms', 'legal.terms')->name('legal.terms');
 Route::match(['get', 'post'], '/share-target', fn () => redirect('/vault?share=error'))
     ->name('share.target');
 
-Route::middleware(['auth', 'verified', 'email-2fa'])->group(function () {
+Route::get('/security/2fa-reset/{token}', [TwoFactorResetController::class, 'show'])
+    ->middleware('throttle:20,1,two-factor-reset-show')
+    ->name('two-factor-reset.show');
+
+Route::post('/security/2fa-reset/{token}', [TwoFactorResetController::class, 'confirm'])
+    ->middleware('throttle:10,1,two-factor-reset-confirm')
+    ->name('two-factor-reset.confirm');
+
+Route::middleware(['auth', 'active', 'verified', 'email-2fa', 'touch-active'])->group(function () {
     Route::get('/dashboard', function () {
         $user = auth()->user();
 
@@ -152,6 +165,50 @@ Route::middleware(['auth', 'verified', 'email-2fa'])->group(function () {
     Route::get('/api/web/pairing/{session}', [PairingController::class, 'show'])->name('web.pairing.show');
     Route::post('/api/web/pairing/{session}/approve', [PairingController::class, 'approve'])->name('web.pairing.approve');
 });
+
+Route::middleware(['auth', 'active', 'verified', 'admin', 'admin.2fa', 'password.recent', 'email-2fa', 'touch-active'])
+    ->prefix('admin')
+    ->name('admin.')
+    ->group(function () {
+        Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
+
+        Route::get('/users', [AdminUserController::class, 'index'])->name('users.index');
+        Route::get('/users/{user}', [AdminUserController::class, 'show'])->name('users.show');
+        Route::post('/users/{user}/resend-verification', [AdminUserController::class, 'resendVerification'])
+            ->middleware('throttle:10,1,admin-user-verification')
+            ->name('users.resend-verification');
+        Route::post('/users/{user}/password-reset', [AdminUserController::class, 'sendPasswordReset'])
+            ->middleware('throttle:10,1,admin-user-password-reset')
+            ->name('users.password-reset');
+        Route::post('/users/{user}/two-factor-reset', [AdminUserController::class, 'requestTwoFactorReset'])
+            ->middleware('throttle:5,1,admin-user-two-factor-reset')
+            ->name('users.two-factor-reset');
+        Route::post('/users/{user}/revoke-sessions', [AdminUserController::class, 'revokeSessions'])
+            ->middleware('throttle:10,1,admin-user-sessions')
+            ->name('users.revoke-sessions');
+        Route::post('/users/{user}/devices/{device}/revoke', [AdminUserController::class, 'revokeDevice'])
+            ->middleware('throttle:10,1,admin-user-device')
+            ->name('users.devices.revoke');
+        Route::post('/users/{user}/suspend', [AdminUserController::class, 'suspend'])
+            ->middleware('throttle:5,1,admin-user-suspend')
+            ->name('users.suspend');
+        Route::post('/users/{user}/reactivate', [AdminUserController::class, 'reactivate'])
+            ->middleware('throttle:5,1,admin-user-reactivate')
+            ->name('users.reactivate');
+
+        Route::get('/announcements', [AnnouncementController::class, 'index'])->name('announcements.index');
+        Route::get('/announcements/create', [AnnouncementController::class, 'create'])->name('announcements.create');
+        Route::post('/announcements', [AnnouncementController::class, 'store'])
+            ->middleware('throttle:5,1,admin-announcements-store')
+            ->name('announcements.store');
+        Route::post('/announcements/preview', [AnnouncementController::class, 'preview'])
+            ->middleware('throttle:10,1,admin-announcements-preview')
+            ->name('announcements.preview');
+        Route::post('/announcements/{announcement}/cancel', [AnnouncementController::class, 'cancel'])
+            ->name('announcements.cancel');
+
+        Route::get('/audit', [AuditLogController::class, 'index'])->name('audit.index');
+    });
 
 Route::middleware('throttle:10,1,web-email-two-factor')->group(function () {
     Route::get('/email-two-factor', [SecurityController::class, 'showEmailChallenge'])

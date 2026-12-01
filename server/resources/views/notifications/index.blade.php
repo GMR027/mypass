@@ -66,6 +66,8 @@
                             'vault_recovery_enabled' => 'mark_email_read',
                             'vault_recovery_disabled' => 'link_off',
                             'vault_recovery_used' => 'lock_open',
+                            'security_alert' => 'security',
+                            'announcement' => 'campaign',
                             'insurance_expiring' => 'shield',
                             'app_update' => 'system_update',
                             default => 'notifications',
@@ -79,6 +81,8 @@
                             'vault_recovery_enabled' => __('Recuperación por correo activada'),
                             'vault_recovery_disabled' => __('Recuperación por correo desactivada'),
                             'vault_recovery_used' => __('Bóveda abierta con recuperación por correo'),
+                            'security_alert' => __('Seguridad de tu cuenta'),
+                            'announcement' => $data['title'] ?? __('Aviso de My Pass'),
                             'insurance_expiring' => __('Seguro por vencer'),
                             'app_update' => __('Nueva versión disponible'),
                             default => __('Actividad de la bóveda'),
@@ -90,6 +94,8 @@
                             'share_accepted' => __(':name aceptó el documento que le enviaste.', ['name' => $data['from'] ?? __('Alguien')]),
                             'document_request' => __(':name te pidió un documento: :type.', ['name' => $data['from'] ?? __('Alguien'), 'type' => $data['document_type'] ?? __('Documento')]),
                             'vault_recovery_enabled', 'vault_recovery_disabled', 'vault_recovery_used' => $data['message'] ?? __('Revisa la seguridad de tu bóveda.'),
+                            'security_alert' => $data['message'] ?? __('Revisa la seguridad de tu cuenta.'),
+                            'announcement' => $data['body'] ?? '',
                             'insurance_expiring' => ($data['days'] ?? 0) === 0
                                 ? __('Tu póliza vence hoy.')
                                 : __('Tu póliza vence en :days días.', ['days' => $data['days'] ?? 0]),
@@ -102,11 +108,15 @@
                             'document_request' => route('vault', ['tab' => 'family', 'request' => $data['request_id'] ?? '']),
                             'share_accepted' => route('vault', ['tab' => 'family', 'outbox' => 1]),
                             'insurance_expiring' => route('vault', ['tab' => 'insurance']),
+                            'security_alert' => route('settings.security'),
+                            'announcement' => $data['url'] ?? null,
                             'app_update' => $data['apk_url'] ?? route('app.download', ['v' => $data['version_code'] ?? $androidVersionCode]),
                             default => null,
                         };
                         $actionLabel = match ($type) {
                             'app_update' => __('Descargar actualización'),
+                            'security_alert' => __('Revisar seguridad'),
+                            'announcement' => __('Ver aviso'),
                             'contact_request', 'share_received', 'document_request', 'share_accepted', 'insurance_expiring' => __('Revisar'),
                             default => null,
                         };

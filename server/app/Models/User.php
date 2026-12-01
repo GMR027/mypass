@@ -16,7 +16,7 @@ use Illuminate\Support\Str;
 use Laravel\Fortify\TwoFactorAuthenticatable;
 use Laravel\Sanctum\HasApiTokens;
 
-#[Fillable(['name', 'email', 'password', 'birth_date', 'locale', 'simple_mode', 'easy_mode', 'is_admin', 'settings', 'email_two_factor_enabled', 'avatar_path'])]
+#[Fillable(['name', 'email', 'password', 'birth_date', 'locale', 'simple_mode', 'easy_mode', 'settings', 'email_two_factor_enabled', 'avatar_path'])]
 #[Hidden(['password', 'remember_token', 'two_factor_secret', 'two_factor_recovery_codes', 'avatar_path'])]
 class User extends Authenticatable implements MustVerifyEmail
 {
@@ -51,6 +51,8 @@ class User extends Authenticatable implements MustVerifyEmail
             'email_two_factor_enabled' => 'boolean',
             'settings' => 'array',
             'two_factor_confirmed_at' => 'datetime',
+            'suspended_at' => 'datetime',
+            'last_active_at' => 'datetime',
         ];
     }
 
@@ -89,6 +91,16 @@ class User extends Authenticatable implements MustVerifyEmail
     public function usesLargeText(): bool
     {
         return $this->simple_mode || $this->usesEasyMode();
+    }
+
+    public function isAdmin(): bool
+    {
+        return (bool) $this->is_admin;
+    }
+
+    public function isSuspended(): bool
+    {
+        return $this->suspended_at !== null;
     }
 
     protected function avatarUrl(): Attribute
@@ -162,5 +174,25 @@ class User extends Authenticatable implements MustVerifyEmail
     public function auditEvents(): HasMany
     {
         return $this->hasMany(AuditEvent::class);
+    }
+
+    public function blobs(): HasMany
+    {
+        return $this->hasMany(Blob::class);
+    }
+
+    public function adminAuditLogs(): HasMany
+    {
+        return $this->hasMany(AdminAuditLog::class, 'admin_id');
+    }
+
+    public function twoFactorResetTokens(): HasMany
+    {
+        return $this->hasMany(TwoFactorResetToken::class);
+    }
+
+    public function announcements(): HasMany
+    {
+        return $this->hasMany(Announcement::class, 'admin_id');
     }
 }

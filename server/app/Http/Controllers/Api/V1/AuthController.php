@@ -38,7 +38,6 @@ class AuthController extends Controller
             'locale' => $data['locale'] ?? 'es-MX',
             'simple_mode' => $data['simple_mode'] ?? $isSenior,
             'easy_mode' => $data['easy_mode'] ?? null,
-            'is_admin' => User::query()->count() === 0,
         ]);
 
         event(new Registered($user));
@@ -70,6 +69,13 @@ class AuthController extends Controller
             return response()->json([
                 'message' => __('Confirma tu correo antes de entrar. Revisa el enlace que enviamos a :email.', ['email' => $user->email]),
                 'email_unverified' => true,
+            ], 403);
+        }
+
+        if ($user->isSuspended()) {
+            return response()->json([
+                'message' => __('Tu cuenta está suspendida. Contacta al administrador de la plataforma.'),
+                'code' => 'account_suspended',
             ], 403);
         }
 

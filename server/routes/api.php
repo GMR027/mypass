@@ -41,7 +41,7 @@ Route::prefix('v1')->group(function () {
         ->middleware('throttle:60,1,api-avatars')
         ->name('api.avatars.show');
 
-    Route::middleware(['auth:sanctum', 'throttle:120,1,api-authenticated'])->group(function () {
+    Route::middleware(['auth:sanctum', 'active', 'touch-active', 'throttle:120,1,api-authenticated'])->group(function () {
         Route::get('/me', [AuthController::class, 'me']);
         Route::post('/auth/logout', [AuthController::class, 'logout']);
         Route::post('/me/avatar', [ProfileController::class, 'updateAvatar']);

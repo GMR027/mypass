@@ -90,6 +90,16 @@ class AppNotifications
                 $data['message'] ?? trans('Revisa la seguridad de tu bóveda.', [], $locale),
                 '/notifications',
             ],
+            'security_alert' => [
+                trans('Seguridad de tu cuenta', [], $locale),
+                $data['message'] ?? trans('Revisa la seguridad de tu cuenta.', [], $locale),
+                '/settings/security',
+            ],
+            'announcement' => [
+                $data['title'] ?? trans('Aviso de My Pass', [], $locale),
+                $data['body'] ?? '',
+                $data['url'] ?? '/notifications',
+            ],
             default => [
                 trans('Actividad de la bóveda', [], $locale),
                 trans('Tienes actividad nueva en tu bóveda.', [], $locale),

@@ -122,6 +122,15 @@
                         <x-icon name="shield" class="text-[20px]" />
                     </a>
 
+                    @if ($user->isAdmin())
+                        <a href="{{ route('admin.dashboard') }}"
+                           aria-label="{{ __('Panel de administración') }}"
+                           title="{{ __('Panel de administración') }}"
+                           class="hidden min-h-11 items-center gap-1.5 rounded-xl px-3 text-[15px] font-semibold text-primary transition-colors hover:bg-primary-fixed md:inline-flex">
+                            <x-icon name="admin_panel_settings" class="text-[21px]" filled />
+                        </a>
+                    @endif
+
                     <a href="{{ route('settings.profile') }}"
                        class="ml-0.5 flex h-11 w-11 items-center justify-center overflow-hidden rounded-full bg-primary text-base font-bold uppercase text-on-primary ring-4 ring-primary-fixed/60 transition-transform hover:scale-105"
                        aria-label="{{ __('Abrir mi perfil') }}">

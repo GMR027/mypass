@@ -1,9 +1,14 @@
 <?php
 
+use App\Http\Middleware\EnsureAccountIsActive;
+use App\Http\Middleware\EnsureAdminHasTwoFactor;
 use App\Http\Middleware\EnsureEmailTwoFactorVerified;
+use App\Http\Middleware\EnsureUserIsAdmin;
+use App\Http\Middleware\RequireRecentPassword;
 use App\Http\Middleware\SecurityHeaders;
 use App\Http\Middleware\SetApiLocale;
 use App\Http\Middleware\SetLocale;
+use App\Http\Middleware\TouchLastActive;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -26,6 +31,11 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->alias([
             'email-2fa' => EnsureEmailTwoFactorVerified::class,
+            'admin' => EnsureUserIsAdmin::class,
+            'admin.2fa' => EnsureAdminHasTwoFactor::class,
+            'active' => EnsureAccountIsActive::class,
+            'touch-active' => TouchLastActive::class,
+            'password.recent' => RequireRecentPassword::class,
         ]);
 
         $middleware->appendToGroup('web', [SetLocale::class, SecurityHeaders::class]);

@@ -69,4 +69,43 @@ class NotificationTest extends TestCase
             ->postJson("/api/v1/notifications/{$notification->id}/read")
             ->assertNotFound();
     }
+
+    public function test_announcement_notification_renders_custom_content(): void
+    {
+        $user = User::factory()->create();
+
+        UserNotification::create([
+            'user_id' => $user->id,
+            'type' => 'announcement',
+            'data' => [
+                'title' => 'Mantenimiento programado',
+                'body' => 'El servicio se actualizará esta noche.',
+                'url' => '/notifications',
+            ],
+        ]);
+
+        $this->actingAs($user)
+            ->get(route('notifications.index'))
+            ->assertOk()
+            ->assertSee('Mantenimiento programado')
+            ->assertSee('El servicio se actualizará esta noche.')
+            ->assertSee('Ver aviso');
+    }
+
+    public function test_security_alert_notification_links_to_security_settings(): void
+    {
+        $user = User::factory()->create();
+
+        UserNotification::create([
+            'user_id' => $user->id,
+            'type' => 'security_alert',
+            'data' => ['message' => 'Tu segundo factor se desactivó.'],
+        ]);
+
+        $this->actingAs($user)
+            ->get(route('notifications.index'))
+            ->assertOk()
+            ->assertSee('Seguridad de tu cuenta')
+            ->assertSee('Revisar seguridad');
+    }
 }
