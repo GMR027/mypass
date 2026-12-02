@@ -2,6 +2,7 @@ package app.mypass
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PassAppearanceTest {
@@ -100,5 +101,30 @@ class PassAppearanceTest {
 
         assertEquals("data:image/jpeg;base64,AAAA", jpeg.image)
         assertNull(svg.image)
+    }
+
+    @Test
+    fun every_texture_spec_is_accepted_and_unique() {
+        assertTrue("Expected the extended texture catalog", PASS_TEXTURE_SPECS.size >= 16)
+        assertEquals(
+            "Texture ids must be unique",
+            PASS_TEXTURE_SPECS.size,
+            PASS_TEXTURE_SPECS.map { it.id }.distinct().size,
+        )
+
+        PASS_TEXTURE_SPECS.forEach { spec ->
+            val appearance = normalizePassAppearance(
+                texture = spec.id,
+                textureSize = "md",
+                textureRepeat = "repeat",
+                textureOpacity = 100,
+                image = null,
+                imageSize = null,
+                imageRepeat = null,
+                imageShade = null,
+            )
+
+            assertEquals(spec.id, appearance.texture)
+        }
     }
 }

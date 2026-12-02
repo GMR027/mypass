@@ -993,5 +993,51 @@
         </div>
     </dialog>
 
+    <dialog id="document-viewer-modal" class="mp-document-viewer" aria-labelledby="document-viewer-title">
+        <div class="mp-document-viewer__panel">
+            <header class="mp-document-viewer__header">
+                <div class="min-w-0 flex-1">
+                    <p class="mp-document-viewer__eyebrow">{{ __('Documento') }}</p>
+                    <h2 id="document-viewer-title" class="mp-document-viewer__title"></h2>
+                </div>
+                <div class="flex shrink-0 items-center gap-1">
+                    <button id="document-viewer-download" type="button" class="mp-document-viewer__button" aria-label="{{ __('Descargar') }}">
+                        <x-icon name="download" class="text-[21px]" />
+                    </button>
+                    <button id="document-viewer-close" type="button" class="mp-document-viewer__button" aria-label="{{ __('Cerrar') }}">
+                        <x-icon name="close" class="text-[22px]" />
+                    </button>
+                </div>
+            </header>
+
+            <div id="document-viewer-body" class="mp-document-viewer__body"></div>
+            <p id="document-viewer-status" class="mp-document-viewer__status" role="status" hidden></p>
+
+            <footer id="document-viewer-toolbar" class="mp-document-viewer__toolbar">
+                <div id="document-viewer-zoom-controls" class="mp-document-viewer__group">
+                    <button id="document-viewer-zoom-out" type="button" class="mp-document-viewer__button" aria-label="{{ __('Alejar') }}">
+                        <x-icon name="remove" class="text-[21px]" />
+                    </button>
+                    <button id="document-viewer-zoom-reset" type="button" class="mp-document-viewer__zoom-value" aria-label="{{ __('Restablecer zoom') }}">
+                        <span id="document-viewer-zoom-value">100%</span>
+                    </button>
+                    <button id="document-viewer-zoom-in" type="button" class="mp-document-viewer__button" aria-label="{{ __('Acercar') }}">
+                        <x-icon name="add" class="text-[21px]" />
+                    </button>
+                </div>
+
+                <div id="document-viewer-pager" class="mp-document-viewer__group" hidden>
+                    <button id="document-viewer-previous" type="button" class="mp-document-viewer__button" aria-label="{{ __('Anterior') }}">
+                        <x-icon name="chevron_left" class="text-[22px]" />
+                    </button>
+                    <span id="document-viewer-page" class="mp-document-viewer__page"></span>
+                    <button id="document-viewer-next" type="button" class="mp-document-viewer__button" aria-label="{{ __('Siguiente') }}">
+                        <x-icon name="chevron_right" class="text-[22px]" />
+                    </button>
+                </div>
+            </footer>
+        </div>
+    </dialog>
+
     <div id="vault-toast" class="mp-toast" role="status" hidden></div>
 </x-layout>

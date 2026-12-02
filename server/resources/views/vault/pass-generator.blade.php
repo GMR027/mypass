@@ -179,7 +179,7 @@
                                 {{ __('Restablecer fondo') }}
                             </button>
                         </div>
-                        <div id="generator-textures" class="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-4"></div>
+                        <div id="generator-textures" class="mt-3 grid max-h-[22rem] grid-cols-3 gap-2 overflow-y-auto pr-1 sm:grid-cols-4"></div>
                         <div id="generator-texture-controls" class="mt-3 grid gap-3 rounded-xl bg-surface-container/60 p-3 sm:grid-cols-2" hidden>
                             <div>
                                 <label for="generator-texture-size" class="mp-label">{{ __('Tamaño de la textura') }}</label>

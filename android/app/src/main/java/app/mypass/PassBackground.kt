@@ -112,6 +112,20 @@ private fun DrawScope.drawTexturePattern(
         "carbon" -> drawCarbon(tileWidth, factor, alpha)
         "waves" -> drawWaves(tileWidth, tileHeight, factor, alpha)
         "grain" -> drawGrain(tileWidth, tileHeight, alpha)
+        "hexagons" -> drawHexagons(tileWidth, tileHeight, factor, alpha)
+        "chevron" -> drawChevron(tileWidth, tileHeight, factor, alpha)
+        "scales" -> drawScales(tileWidth, tileHeight, factor, alpha)
+        "leaves" -> drawLeaves(tileWidth, tileHeight, factor, alpha)
+        "flowers" -> drawFlowers(tileWidth, tileHeight, factor, alpha)
+        "paws" -> drawPaws(tileWidth, tileHeight, factor, alpha)
+        "stars" -> drawStars(tileWidth, tileHeight, factor, alpha)
+        "moons" -> drawMoons(tileWidth, tileHeight, factor, alpha)
+        "clouds" -> drawClouds(tileWidth, tileHeight, factor, alpha)
+        "coffee" -> drawCoffee(tileWidth, tileHeight, factor, alpha)
+        "music" -> drawMusic(tileWidth, tileHeight, factor, alpha)
+        "travel" -> drawTravel(tileWidth, tileHeight, factor, alpha)
+        "confetti" -> drawConfetti(tileWidth, tileHeight, factor, alpha)
+        "hearts" -> drawHearts(tileWidth, tileHeight, factor, alpha)
     }
 }
 

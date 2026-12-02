@@ -6,12 +6,10 @@ import android.content.Intent
 import android.net.Uri
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.pdf.PdfRenderer
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.os.ParcelFileDescriptor
 import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
@@ -127,7 +125,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -3550,114 +3547,6 @@ private fun setAppLocale(context: android.content.Context, languageTag: String) 
     if (android.os.Build.VERSION.SDK_INT >= 33) {
         val manager = context.getSystemService(LocaleManager::class.java)
         manager.applicationLocales = android.os.LocaleList.forLanguageTags(languageTag)
-    }
-}
-
-@Composable
-private fun ViewerScreen(state: UiState, viewModel: MainViewModel) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp),
-    ) {
-        SubScreenHeader(
-            title = state.viewerName ?: stringResource(R.string.document),
-            onBack = viewModel::closeViewer,
-        )
-        MpStatusBanner(state.status, state.error)
-        Spacer(modifier = Modifier.height(8.dp))
-
-        val path = state.viewerPath
-        val mime = state.viewerMime.orEmpty()
-
-        MpCard(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-            contentPadding = PaddingValues(8.dp),
-        ) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                if (path == null) {
-                    Text(stringResource(R.string.open_failed), color = MpColors.OnSurfaceVariant)
-                } else if (mime.contains("pdf")) {
-                    PdfViewer(path)
-                } else if (mime.startsWith("image/")) {
-                    val bitmap = remember(path) { BitmapFactory.decodeFile(path) }
-                    if (bitmap != null) {
-                        Image(
-                            bitmap = bitmap.asImageBitmap(),
-                            contentDescription = state.viewerName,
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    } else {
-                        Text(stringResource(R.string.image_failed), color = MpColors.OnSurfaceVariant)
-                    }
-                } else {
-                    Text(stringResource(R.string.preview_unavailable), color = MpColors.OnSurfaceVariant)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun PdfViewer(path: String) {
-    var pageIndex by remember { mutableIntStateOf(0) }
-    var pageCount by remember { mutableIntStateOf(0) }
-    var bitmap by remember { mutableStateOf<Bitmap?>(null) }
-
-    DisposableEffect(path, pageIndex) {
-        val file = File(path)
-        val descriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
-        val renderer = PdfRenderer(descriptor)
-        pageCount = renderer.pageCount
-
-        val page = renderer.openPage(pageIndex.coerceIn(0, renderer.pageCount - 1))
-        val rendered = Bitmap.createBitmap(page.width, page.height, Bitmap.Config.ARGB_8888)
-        rendered.eraseColor(android.graphics.Color.WHITE)
-        page.render(rendered, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-        page.close()
-        renderer.close()
-        descriptor.close()
-        bitmap = rendered
-
-        onDispose { bitmap = null }
-    }
-
-    Column(
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        bitmap?.let {
-            Image(
-                bitmap = it.asImageBitmap(),
-                contentDescription = stringResource(R.string.page_number, pageIndex + 1),
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            MpButton(
-                text = stringResource(R.string.previous),
-                onClick = { if (pageIndex > 0) pageIndex -= 1 },
-                variant = MpButtonVariant.Secondary,
-                enabled = pageIndex > 0,
-            )
-            Text(
-                text = stringResource(R.string.page_of, pageIndex + 1, pageCount),
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            MpButton(
-                text = stringResource(R.string.next),
-                onClick = { if (pageIndex < pageCount - 1) pageIndex += 1 },
-                variant = MpButtonVariant.Secondary,
-                enabled = pageIndex < pageCount - 1,
-            )
-        }
     }
 }
 

@@ -1005,6 +1005,8 @@ export class MedicalApp {
             }
         } else if (actionName === 'share') {
             this.options.openShare?.(item);
+        } else if (actionName === 'open') {
+            this.options.openItem?.(item);
         } else if (actionName === 'download') {
             this.options.downloadItem?.(item, action);
         } else if (actionName === 'delete') {
@@ -1216,7 +1218,7 @@ export class MedicalApp {
             actions.appendChild(this.actionButton(t('Compartir'), 'share', 'send'));
         }
         if (item.blob_id) {
-            actions.appendChild(this.actionButton(t('Adjunto'), 'download', 'download'));
+            actions.appendChild(this.actionButton(t('Ver adjunto'), 'open', 'visibility'));
         }
         actions.appendChild(this.actionButton(t('Eliminar'), 'delete', 'delete', 'mp-btn-quiet'));
         return actions;

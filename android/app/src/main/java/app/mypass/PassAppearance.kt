@@ -26,6 +26,20 @@ internal val PASS_TEXTURE_SPECS = listOf(
     PassTextureSpec("carbon", R.string.pass_texture_carbon, 18f, 18f),
     PassTextureSpec("waves", R.string.pass_texture_waves, 80f, 36f),
     PassTextureSpec("grain", R.string.pass_texture_grain, 160f, 160f),
+    PassTextureSpec("hexagons", R.string.pass_texture_hexagons, 21f, 18f),
+    PassTextureSpec("chevron", R.string.pass_texture_chevron, 24f, 22f),
+    PassTextureSpec("scales", R.string.pass_texture_scales, 24f, 14f),
+    PassTextureSpec("leaves", R.string.pass_texture_leaves, 38f, 38f),
+    PassTextureSpec("flowers", R.string.pass_texture_flowers, 32f, 32f),
+    PassTextureSpec("paws", R.string.pass_texture_paws, 26f, 26f),
+    PassTextureSpec("stars", R.string.pass_texture_stars, 32f, 32f),
+    PassTextureSpec("moons", R.string.pass_texture_moons, 34f, 34f),
+    PassTextureSpec("clouds", R.string.pass_texture_clouds, 46f, 30f),
+    PassTextureSpec("coffee", R.string.pass_texture_coffee, 36f, 36f),
+    PassTextureSpec("music", R.string.pass_texture_music, 32f, 32f),
+    PassTextureSpec("travel", R.string.pass_texture_travel, 38f, 38f),
+    PassTextureSpec("confetti", R.string.pass_texture_confetti, 26f, 26f),
+    PassTextureSpec("hearts", R.string.pass_texture_hearts, 24f, 24f),
 )
 
 internal val PASS_TEXTURE_SIZES = linkedMapOf(

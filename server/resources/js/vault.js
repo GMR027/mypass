@@ -6,12 +6,14 @@ import { CredentialsApp, credentialFromItem, isCredentialItem } from './credenti
 import { MedicalApp, medicalFromItem, isMedicalItem } from './medical';
 import { InsuranceApp, insuranceFromItem, isInsuranceItem } from './insurance';
 import { centerCardInView, createCompactCard, createFlipCard, setDeckFlipped, syncDeckHeight } from './card-deck';
+import { DocumentViewer } from './document-viewer';
 
 const t = (key) => window.mypassT ? window.mypassT(key) : key;
 const tf = (key, values) => window.mypassTF ? window.mypassTF(key, values) : key;
 const dateLocale = () => (window.mypassLocale === 'en' ? 'en-US' : 'es-MX');
 
 const app = document.getElementById('vault-app');
+const documentViewer = new DocumentViewer();
 const loading = document.getElementById('vault-loading');
 const vaultError = document.getElementById('vault-error');
 const noKeys = document.getElementById('vault-no-keys');
@@ -3630,12 +3632,11 @@ async function viewItem(item, button) {
         }
 
         const decrypted = decryptFile(new Uint8Array(await response.arrayBuffer()));
-        const blob = new Blob([decrypted], {
-            type: item.metadata.mime || 'application/octet-stream',
+        documentViewer.open({
+            bytes: decrypted,
+            mime: item.metadata.mime || '',
+            name: item.metadata.original_name || item.metadata.title || t('Documento'),
         });
-        const url = URL.createObjectURL(blob);
-        window.open(url, '_blank', 'noopener');
-        setTimeout(() => URL.revokeObjectURL(url), 60_000);
     } catch (error) {
         showError(vaultError, error.message || t('No se pudo abrir el archivo.'));
     } finally {
@@ -3720,7 +3721,6 @@ async function openItemFile(item) {
         return;
     }
 
-    const tab = window.open('', '_blank');
     try {
         const response = await fetch(`${blobBase}/${item.blob_id}`, {
             credentials: 'same-origin',
@@ -3729,20 +3729,12 @@ async function openItemFile(item) {
             throw new Error(t('No se pudo abrir el archivo.'));
         }
         const decrypted = decryptFile(new Uint8Array(await response.arrayBuffer()));
-        const url = URL.createObjectURL(new Blob([decrypted], {
-            type: item.metadata.mime || 'application/octet-stream',
-        }));
-        if (tab) {
-            tab.location.href = url;
-        } else {
-            const anchor = document.createElement('a');
-            anchor.href = url;
-            anchor.download = item.metadata.original_name || 'documento';
-            anchor.click();
-        }
-        setTimeout(() => URL.revokeObjectURL(url), 120000);
+        documentViewer.open({
+            bytes: decrypted,
+            mime: item.metadata.mime || '',
+            name: item.metadata.original_name || item.metadata.title || t('Documento'),
+        });
     } catch (error) {
-        tab?.close();
         showError(vaultError, error.message || t('No se pudo abrir el archivo.'));
     }
 }
@@ -4712,6 +4704,7 @@ if (app) {
         toast: (message) => showToast(message),
         canShare: () => acceptedContacts.length > 0,
         openShare: (item) => openShareModal(item),
+        openItem: (item) => openItemFile(item),
         downloadItem: (item, button) => downloadItem(item, button),
         deleteItem: (item, button) => deleteItem(item, button),
         getItems: () => items,

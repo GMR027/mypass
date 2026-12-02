@@ -1,16 +1,16 @@
 {
   "es": [
-    "Los avisos de pases vencidos se muestran una sola vez y desaparecen de la campana al leerlos.",
-    "Ahora puedes eliminar pases vencidos desde el archivo, tanto en web como en Android.",
-    "Los pases vencidos hace más de 6 meses se mueven automáticamente a la papelera y se eliminan definitivamente 30 días después.",
-    "La papelera se depura automáticamente cada día, aunque no la abras.",
-    "Se corrigió el acceso al detalle y al borrado de pases archivados en Android."
+    "Nuevo visor de documentos a pantalla completa en Android y web, con zoom y navegación por páginas.",
+    "Los PDFs y las imágenes ya se ven a tamaño completo en el móvil, sin miniaturas.",
+    "El visor web permite abrir documentos, pólizas y adjuntos médicos sin salir de la app.",
+    "Añadidas 14 texturas nuevas para pases: panal, zigzag, escamas, hojas, flores, huellas, estrellas, lunas, nubes, café, música, viajes, confeti y corazones.",
+    "El catálogo de texturas ahora tiene 20 estilos y se puede combinar con tamaño, repetición y opacidad."
   ],
   "en": [
-    "Expired pass notifications are shown only once and disappear from the bell after they are read.",
-    "You can now delete expired passes from the archive on both web and Android.",
-    "Passes expired more than 6 months ago are automatically moved to the trash and permanently deleted 30 days later.",
-    "The trash is cleaned up automatically every day, even if you never open it.",
-    "Fixed access to the details and deletion of archived passes on Android."
+    "New full-screen document viewer on Android and web, with zoom and page navigation.",
+    "PDFs and images now display at full size on mobile, no more tiny previews.",
+    "The web viewer opens documents, insurance policies and medical attachments without leaving the app.",
+    "Added 14 new pass textures: honeycomb, zigzag, scales, leaves, flowers, paw prints, stars, moons, clouds, coffee, music, travel, confetti and hearts.",
+    "The texture catalog now has 20 styles that can be combined with size, repeat and opacity."
   ]
 }

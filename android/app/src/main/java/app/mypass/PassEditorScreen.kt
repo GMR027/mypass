@@ -16,6 +16,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -85,6 +87,7 @@ private val themeColors = listOf(
 private const val MAX_BACKGROUND_FILE_BYTES = 15 * 1024 * 1024
 private const val MAX_BACKGROUND_EDGE_PX = 1600
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PassEditorScreen(state: UiState, viewModel: MainViewModel) {
     val source = state.passDraft ?: return
@@ -475,11 +478,11 @@ fun PassEditorScreen(state: UiState, viewModel: MainViewModel) {
                         val previewColor = runCatching {
                             Color(android.graphics.Color.parseColor(themeColor))
                         }.getOrDefault(MpColors.Primary)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            maxItemsInEachRow = 4,
                         ) {
                             TextureSwatch(
                                 texture = null,
