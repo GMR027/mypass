@@ -1395,6 +1395,42 @@ html.dark .mp-pass-card__mobile-code .text-outline {
         padding: 0.8rem;
     }
 
+    .mp-code-output {
+        display: flex;
+        width: 100%;
+        max-width: 100%;
+        flex-direction: column;
+        align-items: center;
+        gap: 0.45rem;
+    }
+
+    .mp-code-output svg {
+        display: block;
+        height: auto;
+        max-width: 100%;
+        background: #ffffff;
+    }
+
+    .mp-code-text {
+        width: 100%;
+        max-width: 100%;
+        overflow-wrap: anywhere;
+        white-space: pre-line;
+        text-align: center;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 0.72rem;
+        font-weight: 600;
+        line-height: 1.35;
+        letter-spacing: 0.01em;
+        color: #121c26;
+    }
+
+    .mp-pass-back__code .mp-code-output svg {
+        width: auto;
+        max-height: 240px;
+        max-width: 100%;
+    }
+
     .mp-pass-back__code .mp-code-canvas {
         display: flex;
         min-height: 170px;

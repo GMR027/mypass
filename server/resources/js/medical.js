@@ -9,6 +9,7 @@ import { centerCardInView, createCompactCard, createFlipCard, setDeckFlipped, sy
 import { insuranceFromItem, isInsuranceItem } from './insurance';
 import { extractDocumentText, isImageFile, isPdfFile } from './document-ocr.js';
 import { parseMedicalText } from './medical-parser.js';
+import { friendlyFileError, snapshotFile } from './file-snapshot';
 
 const t = (key) => (window.mypassT ? window.mypassT(key) : key);
 const tf = (key, values) => (window.mypassTF ? window.mypassTF(key, values) : key);
@@ -129,6 +130,9 @@ export class MedicalApp {
         this.ocrBusy = false;
         this.ocrText = '';
         this.ocrToken = 0;
+        this.selectedFile = null;
+        this.fileSnapshot = null;
+        this.fileSnapshotToken = 0;
         this.bind();
     }
 
@@ -231,12 +235,7 @@ export class MedicalApp {
             if (this.fileInput.files?.length) {
                 this.clearAttachment = false;
             }
-            this.renderFileState();
-            const file = this.fileInput?.files?.[0];
-            if (file) {
-                this.ocrText = '';
-                this.extractCard(file);
-            }
+            void this.selectFile(this.fileInput?.files?.[0] || null);
         });
 
         this.fileClear?.addEventListener('click', () => {
@@ -245,18 +244,16 @@ export class MedicalApp {
             this.fileLabel = '';
             this.ocrText = '';
             this.ocrToken += 1;
+            this.clearSelectedFile();
             this.setOcrBusy(false);
             this.hideOcrProgress();
             if (this.ocrConfidence) {
                 this.ocrConfidence.textContent = '';
             }
-            if (this.fileInput) {
-                this.fileInput.value = '';
-            }
             this.renderFileState();
         });
         this.ocrRetry?.addEventListener('click', () => {
-            const file = this.fileInput?.files?.[0];
+            const file = this.selectedFile || this.fileInput?.files?.[0];
             if (file) {
                 this.extractCard(file);
             }
@@ -580,6 +577,7 @@ export class MedicalApp {
         this.fileLabel = '';
         this.ocrText = '';
         this.ocrToken += 1;
+        this.clearSelectedFile();
         this.setOcrBusy(false);
         this.hideOcrProgress();
         if (this.ocrConfidence) {
@@ -614,6 +612,7 @@ export class MedicalApp {
         this.fileLabel = item.blob_id ? (item.metadata?.original_name || '') : '';
         this.ocrText = item.metadata?.ocr_text || '';
         this.ocrToken += 1;
+        this.clearSelectedFile();
         this.setOcrBusy(false);
         this.hideOcrProgress();
         if (this.ocrConfidence) {
@@ -668,6 +667,7 @@ export class MedicalApp {
         this.fileLabel = '';
         this.ocrText = '';
         this.ocrToken += 1;
+        this.clearSelectedFile();
         this.form?.reset();
         this.medicationsList?.replaceChildren();
         this.appointmentsList?.replaceChildren();
@@ -680,19 +680,98 @@ export class MedicalApp {
         this.renderFileState();
     }
 
+    clearSelectedFile() {
+        this.fileSnapshotToken += 1;
+        this.selectedFile = null;
+        this.fileSnapshot = null;
+        if (this.fileInput) {
+            this.fileInput.value = '';
+        }
+    }
+
+    hasSelectedFile() {
+        return Boolean(this.selectedFile || this.fileInput?.files?.length);
+    }
+
+    async selectFile(file) {
+        const token = ++this.fileSnapshotToken;
+        this.selectedFile = null;
+        this.ocrText = '';
+        this.ocrToken += 1;
+        this.setOcrBusy(false);
+        this.hideOcrProgress();
+
+        if (!file) {
+            this.fileSnapshot = null;
+            this.renderFileState();
+            return;
+        }
+
+        if (!isPdfFile(file) && !isImageFile(file)) {
+            this.showError(t('Usa un PDF, JPG, PNG o WEBP.'));
+            this.clearSelectedFile();
+            this.renderFileState();
+            return;
+        }
+
+        if (file.size > 25 * 1024 * 1024) {
+            this.showError(t('El archivo supera los 25 MB.'));
+            this.clearSelectedFile();
+            this.renderFileState();
+            return;
+        }
+
+        this.renderFileState();
+
+        const snapshot = (async () => {
+            try {
+                const cached = await snapshotFile(file);
+                if (token !== this.fileSnapshotToken) {
+                    return null;
+                }
+                this.selectedFile = cached;
+                return cached;
+            } catch (error) {
+                if (token === this.fileSnapshotToken) {
+                    this.selectedFile = null;
+                    if (this.fileInput) {
+                        this.fileInput.value = '';
+                    }
+                    this.showError(friendlyFileError(t, error));
+                    this.renderFileState();
+                }
+                return null;
+            }
+        })();
+
+        this.fileSnapshot = snapshot;
+        const cached = await snapshot;
+        if (token !== this.fileSnapshotToken) {
+            return;
+        }
+        if (this.fileSnapshot === snapshot) {
+            this.fileSnapshot = null;
+        }
+        this.renderFileState();
+
+        if (cached) {
+            await this.extractCard(cached);
+        }
+    }
+
     renderFileState() {
         if (!this.fileCurrent) {
             return;
         }
 
-        const file = this.fileInput?.files?.[0];
+        const file = this.selectedFile || this.fileInput?.files?.[0];
         const label = file?.name || (!this.clearAttachment ? this.fileLabel : '');
         this.fileCurrent.hidden = !label;
         if (this.fileName) {
             this.fileName.textContent = label;
         }
         if (this.ocrRetry) {
-            this.ocrRetry.disabled = this.ocrBusy || !file;
+            this.ocrRetry.disabled = this.ocrBusy || !this.hasSelectedFile();
         }
     }
 
@@ -734,7 +813,7 @@ export class MedicalApp {
                 this.showError(
                     error?.message === 'unsupported-file'
                         ? t('Usa un PDF, JPG, PNG o WEBP.')
-                        : (error.message || t('No se pudo leer el archivo. Puedes escribir los datos a mano.')),
+                        : friendlyFileError(t, error, 'No se pudo leer el archivo. Puedes escribir los datos a mano.'),
                 );
             }
         } finally {
@@ -764,7 +843,7 @@ export class MedicalApp {
             this.saveButton.disabled = busy;
         }
         if (this.ocrRetry) {
-            this.ocrRetry.disabled = busy || !this.fileInput?.files?.length;
+            this.ocrRetry.disabled = busy || !this.hasSelectedFile();
         }
         this.form?.setAttribute('aria-busy', busy ? 'true' : 'false');
     }
@@ -863,6 +942,13 @@ export class MedicalApp {
 
     async save(event) {
         event.preventDefault();
+        const pendingSnapshot = this.fileSnapshot;
+        if (pendingSnapshot) {
+            const cached = await pendingSnapshot;
+            if (!cached) {
+                return;
+            }
+        }
         if (this.ocrBusy) {
             return;
         }
@@ -875,7 +961,7 @@ export class MedicalApp {
             return;
         }
 
-        const file = this.fileInput?.files?.[0] || null;
+        const file = this.selectedFile;
         if (file && file.size > 25 * 1024 * 1024) {
             this.showError(t('El archivo supera los 25 MB.'));
             return;
@@ -963,7 +1049,7 @@ export class MedicalApp {
             this.close();
             this.options.toast?.(t('Carnet médico guardado.'));
         } catch (error) {
-            this.showError(error.message || t('No se pudo guardar el carnet médico.'));
+            this.showError(friendlyFileError(t, error, 'No se pudo guardar el carnet médico.'));
         } finally {
             this.saveButton.disabled = false;
             this.saveButton.textContent = original;

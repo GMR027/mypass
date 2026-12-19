@@ -145,26 +145,56 @@
                             <p class="mp-label">{{ __('Color de la tarjeta') }}</p>
                             <span id="generator-color-value" class="font-mono text-[13px] font-semibold text-on-surface-variant">#0c2340</span>
                         </div>
-                        <div id="generator-themes" class="flex flex-wrap items-center gap-2">
-                            @foreach ([
-                                'midnight' => '#0c2340',
-                                'violet' => '#4c1d95',
-                                'forest' => '#064e3b',
-                                'obsidian' => '#18181b',
-                                'burgundy' => '#7f1d1d',
-                                'amber' => '#9a3412',
-                            ] as $theme => $color)
-                                <button type="button" data-pass-theme="{{ $theme }}" aria-label="{{ $theme }}"
-                                        class="flex h-11 w-11 items-center justify-center rounded-full border-2 border-white shadow-sm ring-2 ring-outline-variant/50 transition-transform hover:scale-105"
-                                        style="background-color: {{ $color }}">
-                                    <span class="material-symbols-outlined mp-icon-filled text-[18px] text-white">check</span>
-                                </button>
-                            @endforeach
-                            <label class="flex h-11 items-center gap-2 rounded-full border border-outline-variant/60 bg-paper px-3 text-sm font-semibold text-on-surface-variant">
-                                {{ __('Otro') }}
-                                <input id="generator-color" type="color" value="#0c2340"
-                                       class="h-7 w-9 cursor-pointer rounded border-0 bg-transparent p-0">
-                            </label>
+                        <div class="mt-4 space-y-3">
+                            @php
+                                $themeGroups = [
+                                    __('Clásicos') => [
+                                        'midnight' => '#0c2340',
+                                        'violet' => '#4c1d95',
+                                        'forest' => '#064e3b',
+                                        'obsidian' => '#18181b',
+                                        'burgundy' => '#7f1d1d',
+                                        'amber' => '#9a3412',
+                                    ],
+                                    'Materialize' => [
+                                        'materialIndigo' => '#283593',
+                                        'materialBlue' => '#0d47a1',
+                                        'materialCyan' => '#006064',
+                                        'materialTeal' => '#00695c',
+                                        'materialGreen' => '#2e7d32',
+                                        'materialLime' => '#827717',
+                                        'materialDeepOrange' => '#bf360c',
+                                        'materialBrown' => '#5d4037',
+                                        'materialBlueGrey' => '#37474f',
+                                        'materialPink' => '#ad1457',
+                                        'materialPurple' => '#6a1b9a',
+                                        'materialRed' => '#b71c1c',
+                                    ],
+                                ];
+                            @endphp
+                            <div id="generator-themes" class="space-y-3">
+                                @foreach ($themeGroups as $groupLabel => $colors)
+                                    <div>
+                                        <p class="mb-1.5 text-[12px] font-semibold uppercase tracking-wide text-on-surface-variant">{{ $groupLabel }}</p>
+                                        <div class="flex flex-wrap items-center gap-2">
+                                            @foreach ($colors as $theme => $color)
+                                                <button type="button" data-pass-theme="{{ $theme }}" aria-label="{{ $theme }}"
+                                                        class="flex h-11 w-11 items-center justify-center rounded-full border-2 border-white shadow-sm ring-2 ring-outline-variant/50 transition-transform hover:scale-105"
+                                                        style="background-color: {{ $color }}">
+                                                    <span class="material-symbols-outlined mp-icon-filled text-[18px] text-white">check</span>
+                                                </button>
+                                            @endforeach
+                                        </div>
+                                    </div>
+                                @endforeach
+                            </div>
+                            <div class="flex flex-wrap items-center gap-2">
+                                <label class="flex h-11 items-center gap-2 rounded-full border border-outline-variant/60 bg-paper px-3 text-sm font-semibold text-on-surface-variant">
+                                    {{ __('Otro') }}
+                                    <input id="generator-color" type="color" value="#0c2340"
+                                           class="h-7 w-9 cursor-pointer rounded border-0 bg-transparent p-0">
+                                </label>
+                            </div>
                         </div>
                     </div>
 
@@ -179,7 +209,8 @@
                                 {{ __('Restablecer fondo') }}
                             </button>
                         </div>
-                        <div id="generator-textures" class="mt-3 grid max-h-[22rem] grid-cols-3 gap-2 overflow-y-auto pr-1 sm:grid-cols-4"></div>
+                        <div id="generator-texture-categories" class="mt-3 flex flex-wrap gap-2"></div>
+                        <div id="generator-textures" class="mt-2 grid max-h-[22rem] grid-cols-3 gap-2 overflow-y-auto pr-1 sm:grid-cols-4"></div>
                         <div id="generator-texture-controls" class="mt-3 grid gap-3 rounded-xl bg-surface-container/60 p-3 sm:grid-cols-2" hidden>
                             <div>
                                 <label for="generator-texture-size" class="mp-label">{{ __('Tamaño de la textura') }}</label>
@@ -264,7 +295,15 @@
                                 <option value="qr">{{ __('QR') }}</option>
                                 <option value="aztec">{{ __('Aztec') }}</option>
                                 <option value="pdf417">{{ __('PDF417') }}</option>
+                                <option value="datamatrix">Data Matrix</option>
                                 <option value="code128">{{ __('Código de barras Code 128') }}</option>
+                                <option value="code39">Code 39</option>
+                                <option value="code93">Code 93</option>
+                                <option value="itf">ITF</option>
+                                <option value="ean13">EAN-13</option>
+                                <option value="ean8">EAN-8</option>
+                                <option value="upca">UPC-A</option>
+                                <option value="codabar">Codabar</option>
                             </select>
                         </div>
                         <div>
@@ -279,6 +318,24 @@
                                     <x-icon name="delete" class="text-[19px]" />
                                 </button>
                                 <img id="generator-logo-preview" alt="" class="h-10 w-10 rounded-lg object-contain" width="64" height="64" hidden>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="mt-3 grid gap-3 sm:grid-cols-2">
+                        <div>
+                            <label for="generator-code-text" class="mp-label">{{ __('Texto visible del código (opcional)') }}</label>
+                            <input id="generator-code-text" type="text" class="mp-input" maxlength="120"
+                                   placeholder="{{ __('Ej. 1012022 961701 14-Dic-2023') }}">
+                        </div>
+                        <div>
+                            <span class="mp-label">{{ __('Vectorizar código') }}</span>
+                            <div class="flex flex-wrap items-center gap-2">
+                                <button id="generator-code-trace" type="button" class="mp-btn mp-btn-quiet mp-btn-sm" disabled>
+                                    <x-icon name="document_scanner" class="text-[18px]" />
+                                    {{ __('Calcar barras de la foto') }}
+                                </button>
+                                <span id="generator-code-trace-status" class="text-[12px] text-on-surface-variant" role="status"></span>
                             </div>
                         </div>
                     </div>

@@ -3,11 +3,20 @@ import assert from 'node:assert/strict';
 import {
     normalizeAppearance,
     PASS_TEXTURES,
+    TEXTURE_CATEGORIES,
     textureImage,
 } from '../../resources/js/pass-appearance.js';
 
-test('exposes an extended repeated texture catalog', () => {
-    assert.ok(Object.keys(PASS_TEXTURES).length >= 20);
+test('exposes the full 28 texture catalog with valid categories', () => {
+    assert.equal(Object.keys(PASS_TEXTURES).length, 28);
+    for (const id of [
+        'deco', 'terrazzo', 'topo', 'circuit', 'bamboo', 'cactus', 'seigaiha', 'fireworks',
+    ]) {
+        assert.ok(PASS_TEXTURES[id], `missing texture ${id}`);
+    }
+    for (const texture of Object.values(PASS_TEXTURES)) {
+        assert.ok(TEXTURE_CATEGORIES.some((category) => category.id === texture.category));
+    }
 });
 
 test('keeps every catalog texture when normalizing an appearance', () => {

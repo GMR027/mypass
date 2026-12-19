@@ -80,6 +80,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -1137,8 +1138,8 @@ private fun PassDetailCard(
 ) {
     val pass = item.pass ?: return
     val payload = remember(item.id, pass.codePayload) { passPayload(item, pass) }
-    val bitmap = remember(payload, pass.codeFormat) {
-        Barcode.generate(payload, pass.codeFormat, 720)
+    val bitmap = remember(payload, pass.codeFormat, pass.codeVector) {
+        Barcode.generate(payload, pass.codeFormat, 720, pass.codeVector)
     }
     val background = Modifier.passCardBackground(pass)
 
@@ -1315,11 +1316,22 @@ private fun PassDetailBack(
                     color = MpColors.ScanInk,
                 )
             }
+            if (pass.codeText.isNotBlank()) {
+                Text(
+                    text = pass.codeText,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MpColors.ScanInk,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
             Text(
-                text = if (pass.codeSource == "decoded") {
-                    stringResource(R.string.pass_read_code)
-                } else {
-                    stringResource(R.string.pass_generated_code)
+                text = when (pass.codeSource) {
+                    "traced" -> stringResource(R.string.pass_traced_code)
+                    "decoded" -> stringResource(R.string.pass_read_code)
+                    else -> stringResource(R.string.pass_generated_code)
                 },
                 style = MaterialTheme.typography.labelSmall,
                 color = MpColors.ScanInk,
@@ -1731,6 +1743,8 @@ internal fun PassPreviewCard(draft: PassDraft) {
         codePayload = draft.codePayload.ifBlank { null },
         codeFormat = draft.codeFormat,
         codeSource = draft.codeSource,
+        codeText = draft.codeText,
+        codeVector = draft.codeVector,
         themeColor = draft.themeColor,
         options = emptyMap(),
         logo = draft.logo,
@@ -1751,8 +1765,8 @@ internal fun PassPreviewCard(draft: PassDraft) {
             .put("fields", fields)
             .toString()
     }
-    val bitmap = remember(payload, draft.codeFormat) {
-        Barcode.generate(payload, draft.codeFormat, 560)
+    val bitmap = remember(payload, draft.codeFormat, draft.codeVector) {
+        Barcode.generate(payload, draft.codeFormat, 560, draft.codeVector)
     }
 
     Surface(
@@ -1797,8 +1811,19 @@ internal fun PassPreviewCard(draft: PassDraft) {
                 } else {
                     MpIconTile(painter = painterResource(R.drawable.ic_qr_code), size = 56)
                 }
+                if (draft.codeText.isNotBlank()) {
+                    Text(
+                        text = draft.codeText,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MpColors.ScanInk,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
                 Text(
-                    text = codeFormatLabel(draft.codeFormat),
+                    text = Barcode.formatLabel(draft.codeFormat),
                     style = MaterialTheme.typography.labelSmall,
                     color = MpColors.ScanInk,
                 )
@@ -2059,8 +2084,8 @@ private fun PassMeta(label: String, value: String, dark: Boolean) {
 private fun PassPresentationDialog(item: UiItem, onDismiss: () -> Unit) {
     val pass = item.pass ?: return
     val payload = remember(item.id, pass.codePayload) { passPayload(item, pass) }
-    val bitmap = remember(payload, pass.codeFormat) {
-        Barcode.generate(payload, pass.codeFormat, 1000)
+    val bitmap = remember(payload, pass.codeFormat, pass.codeVector) {
+        Barcode.generate(payload, pass.codeFormat, 1000, pass.codeVector)
     }
     val context = LocalContext.current
     val activity = context as? Activity
@@ -2160,6 +2185,18 @@ private fun PassPresentationDialog(item: UiItem, onDismiss: () -> Unit) {
                             color = MpColors.ScanInk,
                         )
                     }
+                }
+                if (pass.codeText.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = pass.codeText,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MpColors.ScanInk,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(
@@ -2331,13 +2368,6 @@ internal fun decodeDataUrl(value: String): Bitmap? {
         val bytes = Base64.decode(payload, Base64.DEFAULT)
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
     }.getOrNull()
-}
-
-private fun codeFormatLabel(format: String): String = when (format) {
-    "pdf417" -> "PDF417"
-    "aztec" -> "Aztec"
-    "code128" -> "Code 128"
-    else -> "QR"
 }
 
 @Composable

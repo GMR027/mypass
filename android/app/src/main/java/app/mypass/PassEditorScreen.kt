@@ -75,13 +75,28 @@ private data class PassFieldDefinition(
     val isTime: Boolean = false,
 )
 
-private val themeColors = listOf(
+private val themeColorsClassic = listOf(
     "midnight" to "#0c2340",
     "violet" to "#4c1d95",
     "forest" to "#064e3b",
     "obsidian" to "#18181b",
     "burgundy" to "#7f1d1d",
     "amber" to "#9a3412",
+)
+
+private val themeColorsMaterialize = listOf(
+    "materialIndigo" to "#283593",
+    "materialBlue" to "#0d47a1",
+    "materialCyan" to "#006064",
+    "materialTeal" to "#00695c",
+    "materialGreen" to "#2e7d32",
+    "materialLime" to "#827717",
+    "materialDeepOrange" to "#bf360c",
+    "materialBrown" to "#5d4037",
+    "materialBlueGrey" to "#37474f",
+    "materialPink" to "#ad1457",
+    "materialPurple" to "#6a1b9a",
+    "materialRed" to "#b71c1c",
 )
 
 private const val MAX_BACKGROUND_FILE_BYTES = 15 * 1024 * 1024
@@ -100,6 +115,14 @@ fun PassEditorScreen(state: UiState, viewModel: MainViewModel) {
     var noteInput by remember { mutableStateOf("") }
     var codePayload by remember(source) { mutableStateOf(source.codePayload) }
     var codeFormat by remember(source) { mutableStateOf(source.codeFormat) }
+    var codeSource by remember(source) { mutableStateOf(source.codeSource) }
+    var codeText by remember(source) { mutableStateOf(source.codeText) }
+    var codeVector by remember(source) { mutableStateOf(source.codeVector) }
+    var tracing by remember(source) { mutableStateOf(false) }
+    var traceStatus by remember(source) {
+        mutableStateOf<Int?>(if (source.codeSource == "traced") R.string.pass_code_traced else null)
+    }
+    var textureCategory by remember { mutableStateOf("all") }
     var themeColor by remember(source) { mutableStateOf(source.themeColor) }
     var logo by remember(source) { mutableStateOf(source.logo) }
     var appearance by remember(source) { mutableStateOf(source.appearance) }
@@ -163,6 +186,9 @@ fun PassEditorScreen(state: UiState, viewModel: MainViewModel) {
         notes = notes,
         codePayload = codePayload,
         codeFormat = codeFormat,
+        codeSource = codeSource,
+        codeText = codeText,
+        codeVector = codeVector,
         themeColor = themeColor,
         logo = logo,
         appearance = appearance,
@@ -266,9 +292,24 @@ fun PassEditorScreen(state: UiState, viewModel: MainViewModel) {
                         )
                         MpTextField(
                             value = codePayload,
-                            onValueChange = { codePayload = it },
+                            onValueChange = { value ->
+                                codePayload = value
+                                if (codeSource == "traced") {
+                                    codeVector = null
+                                    codeSource = if (
+                                        source.codeSource == "decoded" || source.codeSource == "traced"
+                                    ) "decoded" else "generated"
+                                    traceStatus = null
+                                }
+                            },
                             label = stringResource(R.string.pass_code),
                             placeholder = stringResource(R.string.pass_code_placeholder),
+                        )
+                        MpTextField(
+                            value = codeText,
+                            onValueChange = { codeText = it.take(120) },
+                            label = stringResource(R.string.pass_code_text),
+                            placeholder = stringResource(R.string.pass_code_text_hint),
                         )
                     }
                 }
@@ -384,24 +425,72 @@ fun PassEditorScreen(state: UiState, viewModel: MainViewModel) {
                             text = stringResource(R.string.pass_code_format),
                             style = MaterialTheme.typography.titleMedium,
                         )
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            listOf(
-                                "qr" to "QR",
-                                "pdf417" to "PDF417",
-                                "aztec" to "Aztec",
-                                "code128" to "Code 128",
-                            ).forEach { (value, label) ->
+                            Barcode.supportedFormats.forEach { value ->
                                 MpFilterChip(
-                                    text = label,
+                                    text = Barcode.formatLabel(value),
                                     selected = codeFormat == value,
-                                    onClick = { codeFormat = value },
+                                    onClick = {
+                                        if (codeFormat != value) {
+                                            codeFormat = value
+                                            if (codeSource == "traced") {
+                                                codeVector = null
+                                                codeSource = if (
+                                                    source.codeSource == "decoded" ||
+                                                    source.codeSource == "traced"
+                                                ) "decoded" else "generated"
+                                                traceStatus = null
+                                            }
+                                        }
+                                    },
                                 )
                             }
+                        }
+                        val canTrace = source.sourcePath != null &&
+                            (source.sourceMime?.startsWith("image/") != false) &&
+                            Barcode.isLinearFormat(codeFormat) &&
+                            codePayload.isNotBlank()
+                        MpButton(
+                            text = stringResource(R.string.pass_code_trace),
+                            onClick = {
+                                val path = source.sourcePath
+                                if (path != null) {
+                                    tracing = true
+                                    traceStatus = R.string.pass_code_tracing
+                                    viewModel.tracePassCode(path, codePayload, codeFormat) { vector ->
+                                        tracing = false
+                                        if (vector != null) {
+                                            codeVector = vector
+                                            codeSource = "traced"
+                                            traceStatus = R.string.pass_code_traced
+                                        } else {
+                                            codeVector = null
+                                            if (codeSource == "traced") {
+                                                codeSource = if (
+                                                    source.codeSource == "decoded" ||
+                                                    source.codeSource == "traced"
+                                                ) "decoded" else "generated"
+                                            }
+                                            traceStatus = R.string.pass_code_trace_failed
+                                        }
+                                    }
+                                }
+                            },
+                            variant = MpButtonVariant.Secondary,
+                            enabled = canTrace && !tracing && !state.busy,
+                            loading = tracing,
+                            fillWidth = true,
+                        )
+                        traceStatus?.let { status ->
+                            Text(
+                                text = stringResource(status),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MpColors.OnSurfaceVariant,
+                            )
                         }
                     }
                 }
@@ -414,31 +503,18 @@ fun PassEditorScreen(state: UiState, viewModel: MainViewModel) {
                             text = stringResource(R.string.pass_card_color),
                             style = MaterialTheme.typography.titleMedium,
                         )
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            themeColors.forEach { (_, hex) ->
-                                val color = runCatching { Color(android.graphics.Color.parseColor(hex)) }
-                                    .getOrDefault(MpColors.Primary)
-                                Box(
-                                    modifier = Modifier
-                                        .size(40.dp)
-                                        .clip(CircleShape)
-                                        .background(color)
-                                        .then(
-                                            if (themeColor.equals(hex, ignoreCase = true)) {
-                                                Modifier.border(3.dp, MpColors.Primary, CircleShape)
-                                            } else {
-                                                Modifier
-                                            },
-                                        )
-                                        .clickable { themeColor = hex },
-                                )
-                            }
-                        }
+                        ThemeSwatchRow(
+                            label = stringResource(R.string.pass_palette_classic),
+                            colors = themeColorsClassic,
+                            selectedHex = themeColor,
+                            onSelect = { themeColor = it },
+                        )
+                        ThemeSwatchRow(
+                            label = stringResource(R.string.pass_palette_materialize),
+                            colors = themeColorsMaterialize,
+                            selectedHex = themeColor,
+                            onSelect = { themeColor = it },
+                        )
                         MpTextField(
                             value = themeColor,
                             onValueChange = { value ->
@@ -475,6 +551,25 @@ fun PassEditorScreen(state: UiState, viewModel: MainViewModel) {
                             text = stringResource(R.string.pass_texture),
                             style = MaterialTheme.typography.titleSmall,
                         )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            MpFilterChip(
+                                text = stringResource(R.string.pass_texture_category_all),
+                                selected = textureCategory == "all",
+                                onClick = { textureCategory = "all" },
+                            )
+                            PASS_TEXTURE_CATEGORIES.forEach { category ->
+                                MpFilterChip(
+                                    text = stringResource(category.labelRes),
+                                    selected = textureCategory == category.id,
+                                    onClick = { textureCategory = category.id },
+                                )
+                            }
+                        }
                         val previewColor = runCatching {
                             Color(android.graphics.Color.parseColor(themeColor))
                         }.getOrDefault(MpColors.Primary)
@@ -490,14 +585,16 @@ fun PassEditorScreen(state: UiState, viewModel: MainViewModel) {
                                 selected = appearance.texture == PASS_TEXTURE_NONE,
                                 onClick = { appearance = appearance.copy(texture = PASS_TEXTURE_NONE) },
                             )
-                            PASS_TEXTURE_SPECS.forEach { spec ->
-                                TextureSwatch(
-                                    texture = spec,
-                                    baseColor = previewColor,
-                                    selected = appearance.texture == spec.id,
-                                    onClick = { appearance = appearance.copy(texture = spec.id) },
-                                )
-                            }
+                            PASS_TEXTURE_SPECS
+                                .filter { textureCategory == "all" || it.category == textureCategory }
+                                .forEach { spec ->
+                                    TextureSwatch(
+                                        texture = spec,
+                                        baseColor = previewColor,
+                                        selected = appearance.texture == spec.id,
+                                        onClick = { appearance = appearance.copy(texture = spec.id) },
+                                    )
+                                }
                         }
 
                         if (appearance.texture != PASS_TEXTURE_NONE) {
@@ -1021,6 +1118,47 @@ private fun repeatOptions(): List<Pair<String, Int>> {
         "repeat-y" to R.string.pass_repeat_vertical,
         "no-repeat" to R.string.pass_repeat_none,
     )
+}
+
+@Composable
+private fun ThemeSwatchRow(
+    label: String,
+    colors: List<Pair<String, String>>,
+    selectedHex: String,
+    onSelect: (String) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MpColors.OnSurfaceVariant,
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            colors.forEach { (_, hex) ->
+                val color = runCatching { Color(android.graphics.Color.parseColor(hex)) }
+                    .getOrDefault(MpColors.Primary)
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(color)
+                        .then(
+                            if (selectedHex.equals(hex, ignoreCase = true)) {
+                                Modifier.border(3.dp, MpColors.Primary, CircleShape)
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .clickable { onSelect(hex) },
+                )
+            }
+        }
+    }
 }
 
 private fun encodeBackgroundImage(context: Context, uri: Uri): String? {

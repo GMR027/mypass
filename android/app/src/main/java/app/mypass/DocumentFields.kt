@@ -7,6 +7,7 @@ import kotlin.math.min
 
 object DocumentFields {
     data class DateRange(val start: String = "", val end: String = "")
+    data class LabelMatch(val start: Int, val end: Int)
 
     private val months = mapOf(
         "ENE" to 1, "ENERO" to 1, "JAN" to 1, "JANUARY" to 1,
@@ -40,6 +41,16 @@ object DocumentFields {
         "Sura" to listOf("SURA", "SEGUROS SURA"),
         "ABA" to listOf("ABA SEGUROS", "ABA"),
         "Chubb" to listOf("CHUBB"),
+        "Compañía Mexicana de Seguros" to listOf(
+            "COMPAÑÍA MEXICANA DE SEGUROS", "COMPANIA MEXICANA DE SEGUROS", "MEXICANA DE SEGUROS",
+        ),
+        "Thona Seguros" to listOf("THONA SEGUROS", "THONA"),
+        "Seguros Mundial" to listOf("SEGUROS MUNDIAL", "MUNDIAL"),
+        "ANA Seguros" to listOf(
+            "A.N.A. COMPAÑÍA DE SEGUROS", "A.N.A. COMPANIA DE SEGUROS",
+            "ANA COMPAÑÍA DE SEGUROS", "ANA COMPANIA DE SEGUROS",
+            "A.N.A. SEGUROS", "ANA SEGUROS", "A.N.A.", "ANA",
+        ),
         "Sompo" to listOf("SOMPO"),
         "Tokio Marine" to listOf("TOKIO MARINE"),
         "Seguros Monterrey" to listOf("SEGUROS MONTERREY", "MONTERREY NEW YORK LIFE"),
@@ -52,18 +63,61 @@ object DocumentFields {
         "Seguros Atlas" to listOf("SEGUROS ATLAS", "ATLAS"),
     )
 
+    private val fieldLabelNames = listOf(
+        "VIGENCIA", "INCISO", "ENDOSO", "ASEGURADO", "PAQUETE", "PROPIETARIO/CONTRATANTE",
+        "PROPIETARIO", "CONTRATANTE", "DOMICILIO", "C.P.", "TELEFONO", "R.F.C.", "RFC",
+        "REFERENCIA", "CONDUCTO", "FECHA DE EMISION", "POLIZA ANTERIOR", "CLAVE INTERNA DEL AGENTE",
+        "DESCRIPCION DEL VEHICULO", "MODELO", "MARCA", "CAPACIDAD", "MOTOR", "SERVICIO", "PLACAS",
+        "PLACA", "USO", "INSPECCION VEHICULAR REQUERIDA", "CLAVE VEHICULAR", "TIPO", "CLAVE",
+        "CARGA", "NO.MOTOR", "COLOR", "SERIE", "VIN", "PLAZO DE PAGO", "PAGUE ANTES DE",
+        "FECHA LIMITE DE PAGO", "CANAL DE VENTA", "AGENTE", "TEL", "CORREO", "EMAIL",
+        "NOMBRE DEL AGENTE", "NOMBRE DEL ASEGURADO", "NOMBRE DEL CONTRATANTE", "CLIENTE",
+        "NO.CLIENTE", "NO. CLIENTE", "NO. DE CLIENTE", "FECHA DE EXPEDICION", "DESDE", "HASTA", "POLIZA",
+        "NO. DE POLIZA", "INCISO NO.", "NO. INCISO", "NO. DE ENDOSO", "RECIBO", "EDAD", "SEXO", "DURACION",
+        "SOLICITUD", "NUMERO DE POLIZA", "MONEDA", "FORMA DE PAGO", "FRECUENCIA DE PAGO",
+        "PRIMA NETA", "PRIMA TOTAL", "GASTOS", "I.V.A.", "IVA", "RECARGOS", "BONIFICACION",
+        "PAGOS SUBSECUENTES", "INICIAL", "SUBSECUENTE", "DEDUCIBLE", "COASEGURO",
+        "TOPE DE COASEGURO", "SUMA ASEGURADA", "COBERTURA", "PLAN", "PRODUCTO",
+        "FECHA DE NACIMIENTO", "NOMBRE", "DIRECCION", "CURP", "TIPO DE SANGRE", "GRUPO SANGUINEO",
+        "ALERGIAS", "DIAGNOSTICO", "MEDICO TRATANTE", "OBSERVACIONES", "NOTAS", "TITULAR",
+        "PACIENTE", "ASEGURADORA", "BENEFICIARIO", "BENEFICIARIOS", "DESTINO", "PASAJEROS",
+        "MASCOTA", "RAZA", "ESPECIE", "CILINDRAJE", "FECHA DE INICIO", "FECHA DE FIN",
+        "INICIO DE COBERTURA", "TERMINO DE COBERTURA", "FIN DE COBERTURA", "IMPORTE POR PAGAR",
+        "PRIMA TOTAL ANUAL", "PRIMA NETA ANUAL", "TOTAL POLIZA", "SUBRAMO", "TIPO DE POLIZA",
+        "FOLIO DE COTIZACION", "METODO DE PAGO", "POBLACION", "GENERO", "OCUPANTES",
+        "PROCEDENCIA", "CIRCULA EN", "SITUACION DEL RIESGO", "ACTIVIDAD", "TOMADOR",
+        "ASEGURADOR", "MEDIADOR", "TIPO MEDIADOR", "TELF. MEDIADOR", "FAX MEDIADOR",
+        "NO. POLIZA", "CORREO ELECTRONICO", "FECHA DE EXPEDICION", "FECHA DE EMISION",
+        "FECHA DE NACIMIENTO", "CONDUCTOR HABITUAL", "BENEFICIARIO PREFERENTE", "DESDE", "HASTA",
+        "NO. DE POLIZA", "INCISO NO.", "NO. INCISO", "NO. DE ENDOSO", "RECIBO", "EDAD", "SEXO",
+        "DURACION", "SOLICITUD", "NO.CLIENTE", "NO. CLIENTE", "NO. DE CLIENTE",
+    )
+
+    private val fieldLabelPattern = Regex(
+        "(?:^|\\s)(?:" + fieldLabelNames
+            .map { label -> normalize(label).trim().split(Regex("\\s+")).joinToString("\\s+") { Regex.escape(it) } }
+            .sortedByDescending { it.length }
+            .joinToString("|") + ")\\s*:",
+    )
+
+    private val doubleSpaceRegex = Regex("\\s{2,}")
+    private val doubleSpaceBeforeTextRegex = Regex("\\s{2,}(?=\\S)")
+
     fun normalize(value: String?): String {
-        val decomposed = Normalizer.normalize(value ?: "", Normalizer.Form.NFD)
+        val spaced = (value ?: "").replace('\u00a0', ' ').replace("\r", "\n")
+        val decomposed = Normalizer.normalize(spaced, Normalizer.Form.NFD)
         return decomposed.replace(Regex("\\p{Mn}+"), "").uppercase(Locale.US)
     }
 
     fun normalizeLine(value: String?): String {
-        return normalize(value).replace(Regex("[ \\t]+"), " ").trim()
+        return normalize(value).replace(Regex("\\s+"), " ").trim()
     }
 
     fun lines(text: String?): List<String> {
         return (text ?: "")
+            .replace('\u00a0', ' ')
             .replace("\r", "\n")
+            .replace("\u000c", "\n")
             .split("\n")
             .map { it.trim() }
             .filter { it.isNotEmpty() }
@@ -101,7 +155,7 @@ object DocumentFields {
     }
 
     fun datesIn(value: String?): List<String> {
-        val text = normalize(value)
+        val text = normalize(value).replace(Regex("\\s+"), " ")
         if (text.isBlank()) {
             return emptyList()
         }
@@ -119,8 +173,14 @@ object DocumentFields {
             }
         }
 
+        add(Regex("\\bD\\s*(\\d{1,2})\\s*M\\s*(\\d{1,2})\\s*A\\s*(\\d{4})\\b")) { match ->
+            isoDate(match.groupValues[3].toInt(), match.groupValues[2].toInt(), match.groupValues[1].toInt())
+        }
         add(Regex("\\b(\\d{4})[\\s/.-]+(\\d{1,2})[\\s/.-]+(\\d{1,2})\\b")) { match ->
             isoDate(match.groupValues[1].toInt(), match.groupValues[2].toInt(), match.groupValues[3].toInt())
+        }
+        add(Regex("\\b(\\d{1,2})\\s+DE\\s+([A-Z]{3,9})\\s+DE\\s+(\\d{4})\\b")) { match ->
+            isoDate(match.groupValues[3].toInt(), monthNumber(match.groupValues[2]), match.groupValues[1].toInt())
         }
         add(Regex("\\b(\\d{1,2})[\\s/.-]+([A-Z]{3,9})[\\s/.-]+(\\d{2,4})\\b")) { match ->
             isoDate(match.groupValues[3].toInt(), monthNumber(match.groupValues[2]), match.groupValues[1].toInt())
@@ -154,7 +214,7 @@ object DocumentFields {
         return regex.findAll(text).mapNotNull { match ->
             val raw = match.value.trim()
             val digits = digitsOnly(raw)
-            if (digits.length !in 10..15) {
+            if (digits.length !in 9..15) {
                 return@mapNotNull null
             }
             if (Regex("^\\d{4}[-/.]\\d{1,2}[-/.]\\d{1,2}$").matches(raw)) {
@@ -173,21 +233,37 @@ object DocumentFields {
     }
 
     fun parseWebsite(value: String?): String {
-        val text = value ?: ""
-        Regex("(?:https?://|www\\.)[^\\s<>\"')]+", RegexOption.IGNORE_CASE).find(text)?.let {
-            return it.value.replace(Regex("[.,;]+$"), "")
+        val text = (value ?: "")
+            .replace(Regex("[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}", RegexOption.IGNORE_CASE), " ")
+        data class Candidate(val value: String, val score: Int, val index: Int)
+
+        val candidates = mutableListOf<Candidate>()
+        val regex = Regex(
+            "(?:https?://|www\\.)[^\\s<>\"')]+|(?<!@)\\b(?:[a-z0-9-]+\\.)+(?:com\\.mx|com|mx|net|org|gob\\.mx|edu\\.mx)(?:/[^\\s<>\"')]*)?",
+            RegexOption.IGNORE_CASE,
+        )
+        for (match in regex.findAll(text)) {
+            val cleaned = match.value.replace(Regex("[.,;]+$"), "")
+            if (cleaned.isBlank() || cleaned.contains("@")) {
+                continue
+            }
+            val normalized = cleaned.replace(Regex("^https?://", RegexOption.IGNORE_CASE), "")
+            val queryPenalty = if (normalized.contains("?")) 100 else 0
+            val deepPathPenalty = if (normalized.split('/').size > 3) 20 else 0
+            candidates.add(Candidate(cleaned, queryPenalty + deepPathPenalty, match.range.first))
         }
-        val domain = Regex("(?<!@)\\b(?:[a-z0-9-]+\\.)+(?:com\\.mx|com|mx|net|org|gob\\.mx|edu\\.mx)\\b", RegexOption.IGNORE_CASE)
-            .find(text)
-        return domain?.value?.replace(Regex("[.,;]+$"), "").orEmpty()
+        if (candidates.isEmpty()) {
+            return ""
+        }
+        return candidates.sortedWith(compareBy<Candidate> { it.score }.thenBy { it.index }).first().value
     }
 
     fun currencyFrom(value: String?): String {
         val text = normalize(value)
         return when {
-            Regex("\\b(USD|DLS|DOLARES|U\\.S\\.)\\b").containsMatchIn(text) -> "USD"
+            Regex("\\b(USD|DLS|DOLARES|U\\.S\\.)\\b|US\\$").containsMatchIn(text) -> "USD"
             Regex("\\bEUR\\b|EUROS").containsMatchIn(text) -> "EUR"
-            Regex("\\bMXN\\b|M\\.N\\.|PESOS|MONEDA NACIONAL").containsMatchIn(text) -> "MXN"
+            Regex("\\bMXN\\b|M\\.N\\.|PESOS|MONEDA NACIONAL|\\bNACIONAL\\b").containsMatchIn(text) -> "MXN"
             else -> ""
         }
     }
@@ -221,22 +297,80 @@ object DocumentFields {
         return best
     }
 
-    private fun valueAfterColon(raw: String): String {
-        val index = raw.lastIndexOf(':')
-        return if (index == -1 || index == raw.length - 1) "" else cleanExtracted(raw.substring(index + 1))
+    fun findLabelMatch(raw: String, label: String): LabelMatch? {
+        val normalizedLabel = normalizeLine(label)
+        if (normalizedLabel.isEmpty()) {
+            return null
+        }
+        val upper = normalize(raw)
+        val escaped = normalizedLabel.split(Regex("\\s+")).joinToString("\\s+") { Regex.escape(it) }
+        val startBoundary = Regex("^[A-Z0-9]").containsMatchIn(normalizedLabel)
+        val endBoundary = Regex("[A-Z0-9]$").containsMatchIn(normalizedLabel)
+        val pattern = buildString {
+            if (startBoundary) {
+                append("(^|[^A-Z0-9])")
+            }
+            append(escaped)
+            if (endBoundary) {
+                append("(?![A-Z0-9])")
+            }
+        }
+        val match = Regex(pattern).find(upper) ?: return null
+        val prefixLength = if (startBoundary) {
+            match.groups[1]?.value?.length ?: 0
+        } else {
+            0
+        }
+        return LabelMatch(match.range.first + prefixLength, match.range.last + 1)
     }
 
-    private fun valueAfterCells(raw: String, label: String): String {
-        val cells = raw.split(Regex("\\s{2,}")).map { it.trim() }.filter { it.isNotEmpty() }
-        if (cells.size < 2) {
+    fun hasLabel(raw: String, label: String): Boolean = findLabelMatch(raw, label) != null
+
+    private fun isSeparatorChar(char: Char?): Boolean {
+        return char != null && (char.isWhitespace() || char in ":.;#*-–—")
+    }
+
+    private fun isLabelSeparator(char: Char?): Boolean {
+        return char != null && char in ":.;#*-–—"
+    }
+
+    fun valueAfterLabel(raw: String, label: String, allowWhitespace: Boolean = false): String {
+        val match = findLabelMatch(raw, label) ?: return ""
+        val labelRaw = raw.substring(match.start, match.end)
+        val immediateChar = raw.getOrNull(match.end)
+        val whitespace = raw.substring(match.end).takeWhile { it.isWhitespace() }
+        val nextChar = raw.getOrNull(match.end + whitespace.length)
+        val labelEndsSeparator = isLabelSeparator(labelRaw.lastOrNull())
+        val explicitSeparator = isLabelSeparator(immediateChar) || isLabelSeparator(nextChar)
+        val beforeLabel = raw.substring(0, match.start)
+        val startsLine = match.start <= 3 ||
+            Regex("\\s{2,}$").containsMatchIn(beforeLabel) ||
+            beforeLabel.isBlank()
+        if (!allowWhitespace && !labelEndsSeparator && !explicitSeparator && whitespace.length < 2 && !startsLine) {
             return ""
         }
-        val normalizedLabel = normalizeLine(label)
-        val index = cells.indexOfFirst { normalizeLine(it).contains(normalizedLabel) }
-        if (index == -1 || index >= cells.lastIndex) {
+        var cursor = match.end
+        while (cursor < raw.length && isSeparatorChar(raw[cursor])) {
+            cursor += 1
+        }
+        if (cursor >= raw.length) {
             return ""
         }
-        return cleanExtracted(cells.drop(index + 1).joinToString(" "))
+        val tailRaw = raw.substring(cursor)
+        if (!allowWhitespace && !labelEndsSeparator && !explicitSeparator && whitespace.length < 2) {
+            val firstWord = DocumentFields.normalizeLine(
+                Regex("^[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+").find(tailRaw)?.value.orEmpty(),
+            )
+            if (Regex("^(DE|DEL|LA|EL|LOS|LAS|PARA|POR|Y|E|EN|A|AL)$").matches(firstWord)) {
+                return ""
+            }
+        }
+        val tailNorm = normalize(tailRaw)
+        var boundary = tailRaw.length
+        fieldLabelPattern.find(tailNorm)?.let { boundary = min(boundary, it.range.first) }
+        doubleSpaceRegex.find(tailRaw)?.let { boundary = min(boundary, it.range.first) }
+        val value = clean(tailRaw.substring(0, boundary))
+        return if (value.isNotEmpty() && !looksLikeOnlyLabel(value)) value else ""
     }
 
     private fun looksLikeOnlyLabel(value: String): Boolean {
@@ -258,6 +392,26 @@ object DocumentFields {
         return words.count { normalized.contains(it) } >= 2
     }
 
+    private fun canReadNextLineValue(raw: String, label: String): Boolean {
+        val match = findLabelMatch(raw, label) ?: return false
+        val after = raw.substring(match.end).trim()
+        if (match.start <= 3 || raw.substring(0, match.start).isBlank()) {
+            return after.isEmpty() || after.startsWith("(") || after == ":"
+        }
+        if (after.isNotEmpty() && !after.startsWith("(")) {
+            return false
+        }
+        if (raw.contains(':')) {
+            return false
+        }
+        val words = Regex("[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+").findAll(raw).map { it.value }.toList()
+        if (words.isEmpty()) {
+            return false
+        }
+        val capitalized = words.count { Regex("^[A-ZÁÉÍÓÚÜÑ]").containsMatchIn(it) }
+        return capitalized >= 2 && capitalized.toDouble() / words.size >= 0.5
+    }
+
     fun findLabeledValue(
         lines: List<String>,
         labels: List<String>,
@@ -266,22 +420,44 @@ object DocumentFields {
         reject: ((String) -> Boolean)? = null,
     ): String {
         val normalizedLabels = labels.map { normalizeLine(it) }.filter { it.isNotEmpty() }
-        for (index in lines.indices) {
-            val raw = lines[index]
-            val normalized = normalizeLine(raw)
+        for (raw in lines) {
+            if (isTableHeader(raw)) {
+                continue
+            }
             for (label in normalizedLabels) {
-                if (!normalized.contains(label)) {
+                if (!hasLabel(raw, label)) {
                     continue
                 }
-                val sameLine = valueAfterColon(raw).ifEmpty { valueAfterCells(raw, label) }
+                val sameLine = valueAfterLabel(raw, label)
                 if (sameLine.isNotEmpty() && !looksLikeOnlyLabel(sameLine)) {
-                    return cleanExtracted(sameLine)
+                    val candidate = cleanExtracted(sameLine)
+                    if (candidate.isNotEmpty() && reject?.invoke(candidate) != true) {
+                        return candidate
+                    }
                 }
-                if (!allowNextLine || isTableHeader(raw)) {
+            }
+        }
+        if (!allowNextLine) {
+            return ""
+        }
+        for (index in lines.indices) {
+            val raw = lines[index]
+            if (isTableHeader(raw)) {
+                continue
+            }
+            for (label in normalizedLabels) {
+                if (!hasLabel(raw, label)) {
+                    continue
+                }
+                val sameLine = valueAfterLabel(raw, label)
+                if (sameLine.isNotEmpty() && !looksLikeOnlyLabel(sameLine)) {
+                    continue
+                }
+                if (!canReadNextLineValue(raw, label)) {
                     continue
                 }
                 var next = index + 1
-                while (next < lines.size && next <= index + maxNextLines) {
+                while (next <= index + maxNextLines && next < lines.size) {
                     val candidate = lines[next].trim()
                     next += 1
                     if (candidate.isEmpty() || looksLikeOnlyLabel(candidate) || isTableHeader(candidate)) {
@@ -290,7 +466,10 @@ object DocumentFields {
                     if (reject?.invoke(candidate) == true) {
                         continue
                     }
-                    return cleanExtracted(candidate)
+                    val cleaned = cleanExtracted(candidate)
+                    if (cleaned.isNotEmpty()) {
+                        return cleaned
+                    }
                 }
             }
         }
@@ -300,11 +479,11 @@ object DocumentFields {
     fun findDateNearLabels(lines: List<String>, labels: List<String>, maxNextLines: Int = 2): DateRange {
         val normalizedLabels = labels.map { normalizeLine(it) }.filter { it.isNotEmpty() }
         for (index in lines.indices) {
-            val normalized = normalizeLine(lines[index])
-            if (normalizedLabels.none { normalized.contains(it) }) {
+            val raw = lines[index]
+            if (normalizedLabels.none { hasLabel(raw, it) }) {
                 continue
             }
-            parseDateRange(lines[index]).takeIf { it.start.isNotEmpty() }?.let { return it }
+            parseDateRange(raw).takeIf { it.start.isNotEmpty() }?.let { return it }
             var next = index + 1
             var used = 0
             while (next < lines.size && used < maxNextLines) {
@@ -320,33 +499,59 @@ object DocumentFields {
     }
 
     private fun looksLikeAmount(value: String): Boolean {
-        if (!Regex("\\d").containsMatchIn(value)) {
+        if (!Regex("\\d").containsMatchIn(value) || value.length > 100) {
             return false
         }
         if (Regex("\\d{1,2}:\\d{2}").containsMatchIn(value)) {
             return false
         }
-        if (Regex("\\b(VIGENCIA|HRS|HORAS|DESDE|HASTA)\\b").containsMatchIn(normalizeLine(value))) {
+        if (Regex("\\b(VIGENCIA|HRS|HORAS|DESDE|HASTA|PAGINA)\\b").containsMatchIn(normalizeLine(value))) {
             return false
         }
         return !Regex("^\\d{1,2}[/.-]\\d{1,2}[/.-]\\d{2,4}$").matches(value.trim())
+    }
+
+    private val amountPattern = Regex(
+        "(?:[${'$'}€]\\s*)?\\d{1,3}(?:[.,\\s]\\d{3})+(?:[.,]\\d{1,2})?(?:\\s*%|\\s*(?:M\\.?\\s*N\\.?|MXN|USD|EUR|EUROS|DLS))?|" +
+            "(?:[${'$'}€]\\s*)?\\d+[.,]\\d{1,2}(?:\\s*%|\\s*(?:M\\.?\\s*N\\.?|MXN|USD|EUR|EUROS|DLS))?",
+        RegexOption.IGNORE_CASE,
+    )
+
+    fun extractAmountToken(value: String?): String {
+        val match = amountPattern.find(value ?: "") ?: return ""
+        return clean(match.value)
     }
 
     fun findAmountNearLabels(lines: List<String>, labels: List<String>, maxNextLines: Int = 2): String {
         val normalizedLabels = labels.map { normalizeLine(it) }.filter { it.isNotEmpty() }
         for (index in lines.indices) {
             val raw = lines[index]
-            val normalized = normalizeLine(raw)
+            if (isTableHeader(raw)) {
+                continue
+            }
             for (label in normalizedLabels) {
-                if (!normalized.contains(label)) {
+                val match = findLabelMatch(raw, label) ?: continue
+                if (raw.getOrNull(match.start - 1) == '(') {
                     continue
                 }
-                val sameLine = valueAfterColon(raw).ifEmpty { valueAfterCells(raw, label) }
+                val previousWord = normalizeLine(
+                    Regex("([A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+)\\s*$")
+                        .find(raw.substring(0, match.start))
+                        ?.groupValues
+                        ?.getOrNull(1)
+                        .orEmpty(),
+                )
+                if (Regex("^(DE|DEL|LA|EL|LOS|LAS|AL|A|EN|POR|PARA|SOBRE|CON|SIN|UNA|UN|ESTE|ESTA|ESTOS|ESTAS|SU|SUS)$")
+                        .matches(previousWord)
+                ) {
+                    continue
+                }
+                val sameLine = valueAfterLabel(raw, label, allowWhitespace = true)
                 if (sameLine.isNotEmpty() && looksLikeAmount(sameLine)) {
-                    return cleanExtracted(sameLine)
-                }
-                if (isTableHeader(raw)) {
-                    continue
+                    val token = extractAmountToken(sameLine)
+                    if (token.isNotEmpty()) {
+                        return token
+                    }
                 }
                 var next = index + 1
                 var used = 0
@@ -355,7 +560,10 @@ object DocumentFields {
                     next += 1
                     used += 1
                     if (looksLikeAmount(candidate) && !isTableHeader(candidate)) {
-                        return cleanExtracted(candidate)
+                        val token = extractAmountToken(candidate)
+                        if (token.isNotEmpty()) {
+                            return token
+                        }
                     }
                 }
             }
@@ -367,27 +575,69 @@ object DocumentFields {
         lines: List<String>,
         labels: List<String>,
         prefer800: Boolean = false,
-        window: Int = 2,
+        window: Int = 3,
     ): String {
         val normalizedLabels = labels.map { normalizeLine(it) }.filter { it.isNotEmpty() }
-        val collected = mutableListOf<String>()
+        val columnPhones = mutableListOf<String>()
+        val fullPhones = mutableListOf<String>()
         for (index in lines.indices) {
-            val normalized = normalizeLine(lines[index])
-            if (normalizedLabels.none { normalized.contains(it) }) {
+            val raw = lines[index]
+            var match: LabelMatch? = null
+            for (label in normalizedLabels) {
+                val found = findLabelMatch(raw, label) ?: continue
+                if (match == null || found.start < match.start) {
+                    match = found
+                }
+            }
+            if (match == null) {
                 continue
+            }
+            if (match.end >= raw.replace(Regex("\\s+$"), "").length) {
+                continue
+            }
+            if (!raw.contains(':') && raw.length > 80) {
+                continue
+            }
+            val beforeLabel = raw.substring(0, match.start)
+            val previousGap = doubleSpaceBeforeTextRegex.findAll(beforeLabel).lastOrNull()
+            val columnStart = if (previousGap != null) previousGap.range.last + 1 else 0
+            val afterLabel = raw.substring(match.end)
+            val gap = doubleSpaceBeforeTextRegex.find(afterLabel)
+            val nextColumnStart = if (gap != null) {
+                match.end + gap.range.last + 1
+            } else {
+                raw.length
             }
             for (offset in 0..window) {
                 val line = lines.getOrNull(index + offset) ?: continue
-                collected.addAll(phonesIn(line))
+                if (offset == 0) {
+                    val phones = phonesIn(line)
+                    columnPhones.addAll(phones)
+                    fullPhones.addAll(phones)
+                } else {
+                    val start = columnStart.coerceIn(0, line.length)
+                    val end = nextColumnStart.coerceIn(0, line.length)
+                    if (start < end) {
+                        columnPhones.addAll(phonesIn(line.substring(start, end)))
+                    }
+                    fullPhones.addAll(phonesIn(line))
+                }
             }
         }
-        if (collected.isEmpty()) {
-            return ""
-        }
+        fun preferred(phones: List<String>): String? =
+            phones.firstOrNull {
+                val digits = digitsOnly(it)
+                digits.startsWith("800") || digits.startsWith("01800") || digits.startsWith("001800")
+            }
+
         return if (prefer800) {
-            collected.firstOrNull { digitsOnly(it).startsWith("800") } ?: collected.first()
+            preferred(columnPhones)
+                ?: preferred(fullPhones)
+                ?: columnPhones.firstOrNull()
+                ?: fullPhones.firstOrNull()
+                ?: ""
         } else {
-            collected.first()
+            columnPhones.firstOrNull() ?: fullPhones.firstOrNull() ?: ""
         }
     }
 

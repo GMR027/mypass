@@ -1,4 +1,5 @@
 import {
+    CODE_FORMATS,
     THEME_COLORS,
     categoryLabel,
     createPassCardElement,
@@ -6,9 +7,16 @@ import {
     renderCodeInto,
 } from './passes';
 import {
+    isLinearFormat,
+    normalizeCodeVector,
+    runsToCanvas,
+    traceBarcodeCandidates,
+} from './barcode-vector';
+import {
     MAX_BACKGROUND_DATA_URL,
     normalizeAppearance,
     PASS_TEXTURES,
+    TEXTURE_CATEGORIES,
     TEXTURE_SIZE_FACTORS,
     textureImage,
 } from './pass-appearance';
@@ -135,17 +143,50 @@ function categoryTheme(category) {
     }[category] || 'midnight';
 }
 
+function barcodeMatchesPayload(expected, actual) {
+    const target = String(expected || '').trim();
+    const decoded = String(actual || '').trim();
+    if (!target || !decoded) {
+        return false;
+    }
+    if (target === decoded) {
+        return true;
+    }
+    return (target.length === 12 && decoded === `0${target}`)
+        || (decoded.length === 12 && target === `0${decoded}`);
+}
+
 function mapWasmFormat(format) {
-    if (format === 'PDF417') {
-        return 'pdf417';
+    const normalized = String(format || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    return {
+        qr: 'qr',
+        qrcode: 'qr',
+        pdf417: 'pdf417',
+        aztec: 'aztec',
+        azteccode: 'aztec',
+        datamatrix: 'datamatrix',
+        datamatrixcode: 'datamatrix',
+        code128: 'code128',
+        code39: 'code39',
+        code93: 'code93',
+        itf: 'itf',
+        interleaved2of5: 'itf',
+        ean13: 'ean13',
+        ean8: 'ean8',
+        upca: 'upca',
+        upcean: 'upca',
+        codabar: 'codabar',
+    }[normalized] || 'qr';
+}
+
+function normalizeWasmResult(result) {
+    const rawText = String(result?.text || '').trim();
+    const format = mapWasmFormat(result?.format);
+    // ZXing suele devolver los UPC-A como EAN-13 con un cero inicial.
+    if ((format === 'ean13' || format === 'upca') && /^0\d{12}$/.test(rawText)) {
+        return { payload: rawText.slice(1), format: 'upca' };
     }
-    if (format === 'Aztec') {
-        return 'aztec';
-    }
-    if (format === 'Code128') {
-        return 'code128';
-    }
-    return 'qr';
+    return { payload: rawText, format };
 }
 
 async function loadZXingScript() {
@@ -198,6 +239,7 @@ class PassGenerator {
         this.previewTimer = null;
         this.cameraStream = null;
         this.fieldElements = new Map();
+        this.traceImage = null;
         this.bind();
     }
 
@@ -215,8 +257,11 @@ class PassGenerator {
             codeType: 'qr',
             decodedPayload: null,
             codeSource: 'generated',
+            codeText: '',
+            codeVector: null,
             logo: null,
             appearance: normalizeAppearance(null),
+            textureCategory: 'all',
             file: null,
             fileName: '',
             baseMetadata: {},
@@ -259,9 +304,13 @@ class PassGenerator {
         this.colorInput = document.getElementById('generator-color');
         this.colorValue = document.getElementById('generator-color-value');
         this.codeType = document.getElementById('generator-code-type');
+        this.codeTextInput = document.getElementById('generator-code-text');
+        this.codeTrace = document.getElementById('generator-code-trace');
+        this.codeTraceStatus = document.getElementById('generator-code-trace-status');
         this.logoInput = document.getElementById('generator-logo');
         this.logoPreview = document.getElementById('generator-logo-preview');
         this.logoClear = document.getElementById('generator-logo-clear');
+        this.textureCategories = document.getElementById('generator-texture-categories');
         this.textures = document.getElementById('generator-textures');
         this.textureControls = document.getElementById('generator-texture-controls');
         this.textureSize = document.getElementById('generator-texture-size');
@@ -328,7 +377,22 @@ class PassGenerator {
 
         this.codeType?.addEventListener('change', () => {
             this.state.codeType = this.codeType.value;
+            if (this.state.codeSource === 'traced') {
+                this.state.codeVector = null;
+                this.state.codeSource = this.state.decodedPayload ? 'decoded' : 'generated';
+                this.setTraceStatus('');
+            }
+            this.renderCodeType();
             this.renderPreview();
+        });
+
+        this.codeTextInput?.addEventListener('input', () => {
+            this.state.codeText = this.codeTextInput.value;
+            this.renderPreview();
+        });
+
+        this.codeTrace?.addEventListener('click', () => {
+            this.traceCurrentBarcode();
         });
 
         this.fields?.addEventListener('input', (event) => {
@@ -386,6 +450,15 @@ class PassGenerator {
         this.logoClear?.addEventListener('click', () => {
             this.state.logo = null;
             this.renderLogo();
+        });
+
+        this.textureCategories?.addEventListener('click', (event) => {
+            const button = event.target.closest('[data-texture-category]');
+            if (!button) {
+                return;
+            }
+            this.state.textureCategory = button.dataset.textureCategory || 'all';
+            this.renderTextures();
         });
 
         this.textures?.addEventListener('click', (event) => {
@@ -528,6 +601,9 @@ class PassGenerator {
             this.state.issuer = pass.issuer || '';
             this.state.holder = pass.holder || pass.fields?.holder || pass.fields?.passenger || '';
             this.state.fields = { ...(pass.fields || {}) };
+            if (pass.code?.payload) {
+                this.state.fields.code_value = pass.code.payload;
+            }
             if (!this.state.fields.boarding_start && this.state.fields.boarding) {
                 this.state.fields.boarding_start = this.state.fields.boarding;
             }
@@ -535,9 +611,14 @@ class PassGenerator {
             this.state.theme = pass.theme || categoryTheme(this.state.category);
             this.state.themeColor = pass.themeColor || THEME_COLORS[this.state.theme] || THEME_COLORS.midnight;
             this.state.themeTouched = Boolean(pass.theme || pass.themeColor);
-            this.state.codeType = pass.code?.format || 'qr';
-            this.state.decodedPayload = pass.code?.source === 'decoded' ? pass.code.payload : null;
+            this.state.codeType = CODE_FORMATS[pass.code?.format] ? pass.code.format : 'qr';
             this.state.codeSource = pass.code?.source || 'generated';
+            this.state.decodedPayload = ['decoded', 'traced'].includes(this.state.codeSource)
+                ? pass.code?.payload || null
+                : null;
+            this.state.codeText = pass.code?.text || '';
+            this.state.codeVector = pass.code?.vector || null;
+            this.traceImage = null;
             this.state.logo = pass.logo || null;
             this.state.appearance = normalizeAppearance(pass.appearance);
             this.state.options = {
@@ -587,6 +668,13 @@ class PassGenerator {
         } else if (key === 'holder') {
             this.state.holder = value;
         } else {
+            if (key === 'code_value') {
+                if (this.state.codeSource === 'traced') {
+                    this.state.codeSource = this.state.decodedPayload ? 'decoded' : 'generated';
+                    this.setTraceStatus('');
+                }
+                this.state.codeVector = null;
+            }
             this.state.fields[key] = value;
         }
     }
@@ -693,22 +781,61 @@ class PassGenerator {
         }
     }
 
+    renderTextureCategories() {
+        if (!this.textureCategories) {
+            return;
+        }
+
+        this.textureCategories.replaceChildren();
+        const categories = [
+            { id: 'all', label: t('Todas') },
+            ...TEXTURE_CATEGORIES.map((category) => ({
+                id: category.id,
+                label: t(category.label),
+            })),
+        ];
+
+        for (const category of categories) {
+            const active = (this.state.textureCategory || 'all') === category.id;
+            const button = el('button', 'rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors');
+            button.type = 'button';
+            button.dataset.textureCategory = category.id;
+            button.setAttribute('aria-pressed', active ? 'true' : 'false');
+            if (active) {
+                button.classList.add('border-primary', 'bg-primary-fixed', 'text-primary');
+            } else {
+                button.classList.add(
+                    'border-outline-variant',
+                    'bg-paper',
+                    'text-on-surface-variant',
+                    'hover:bg-surface-container',
+                );
+            }
+            button.textContent = category.label;
+            this.textureCategories.appendChild(button);
+        }
+    }
+
     renderTextures() {
         if (!this.textures) {
             return;
         }
 
+        this.renderTextureCategories();
         this.textures.replaceChildren();
         this.textures.style.setProperty('--texture-swatch-color', this.state.themeColor);
 
+        const activeCategory = this.state.textureCategory || 'all';
         const options = [
             { id: 'none', label: t('Sin textura'), texture: null, size: null },
-            ...Object.entries(PASS_TEXTURES).map(([id, texture]) => ({
-                id,
-                label: t(texture.label),
-                texture,
-                size: texture.size,
-            })),
+            ...Object.entries(PASS_TEXTURES)
+                .filter(([, texture]) => activeCategory === 'all' || texture.category === activeCategory)
+                .map(([id, texture]) => ({
+                    id,
+                    label: t(texture.label),
+                    texture,
+                    size: texture.size,
+                })),
         ];
 
         for (const option of options) {
@@ -835,6 +962,18 @@ class PassGenerator {
         if (this.codeType) {
             this.codeType.value = this.state.codeType;
         }
+        if (this.codeTextInput) {
+            this.codeTextInput.value = this.state.codeText || '';
+        }
+        if (this.codeTrace) {
+            this.codeTrace.disabled = !this.traceImage || !isLinearFormat(this.state.codeType);
+        }
+    }
+
+    setTraceStatus(text) {
+        if (this.codeTraceStatus) {
+            this.codeTraceStatus.textContent = text || '';
+        }
     }
 
     renderFileState() {
@@ -889,18 +1028,21 @@ class PassGenerator {
         this.preview.replaceChildren(card);
         const payload = passPayload(item, pass);
         this.previewTimer = setTimeout(() => {
-            renderCodeInto(codeWrap, payload, this.state.codeType, { scale: 3, includeText: false });
+            renderCodeInto(codeWrap, payload, this.state.codeType, {
+                scale: 3,
+                includeText: false,
+                vector: this.state.codeVector,
+                text: this.state.codeText,
+            });
         }, 180);
     }
 
     codeDescription(pass) {
-        const format = {
-            qr: 'QR',
-            pdf417: 'PDF417',
-            aztec: 'Aztec',
-            code128: 'Code 128',
-        }[this.state.codeType] || 'QR';
-        return this.state.decodedPayload
+        const format = (CODE_FORMATS[this.state.codeType] || CODE_FORMATS.qr).label;
+        if (this.state.codeSource === 'traced') {
+            return tf(':format · calcado de la foto', { format });
+        }
+        return this.state.codeSource === 'decoded'
             ? tf(':format · leído del boleto original', { format })
             : tf(':format · generado por My Pass', { format });
     }
@@ -941,18 +1083,28 @@ class PassGenerator {
             confidence: this.state.confidence,
         };
 
-        let payload = this.state.decodedPayload || this.state.fields.code_value || '';
+        let payload = this.state.fields.code_value || '';
         if (!payload) {
             payload = passPayload({ id: this.state.itemId || 'preview-00000000' }, { ...base, code: null });
         }
 
+        const code = {
+            payload,
+            format: this.state.codeType,
+            source: this.state.codeSource,
+        };
+        const codeText = (this.state.codeText || '').trim();
+        if (codeText) {
+            code.text = codeText;
+        }
+        const codeVector = normalizeCodeVector(this.state.codeVector);
+        if (codeVector) {
+            code.vector = codeVector;
+        }
+
         return {
             ...base,
-            code: {
-                payload,
-                format: this.state.codeType,
-                source: this.state.decodedPayload ? 'decoded' : 'generated',
-            },
+            code,
         };
     }
 
@@ -1165,6 +1317,7 @@ class PassGenerator {
         this.state.file = null;
         this.state.fileName = '';
         this.state.pdfPage = 1;
+        this.traceImage = null;
         if (this.fileInput) {
             this.fileInput.value = '';
         }
@@ -1257,11 +1410,15 @@ class PassGenerator {
                 result = await readWithZXing(file);
             }
             if (result?.text) {
-                return this.barcodeResult(result.text, mapWasmFormat(result.format));
+                const normalized = normalizeWasmResult(result);
+                this.traceImage = imageData;
+                return this.barcodeResult(normalized.payload, normalized.format);
             }
         } catch {
             // Si ZXing no puede cargarse, el lector QR ligero sigue disponible.
         }
+
+        this.traceImage = null;
 
         const payloadFromQr = await this.readQr(canvas);
         if (payloadFromQr) {
@@ -1303,6 +1460,76 @@ class PassGenerator {
         };
     }
 
+    async traceCurrentBarcode() {
+        if (!this.traceImage) {
+            this.setTraceStatus(t('Carga una foto con un código de barras visible.'));
+            return;
+        }
+        if (!isLinearFormat(this.state.codeType)) {
+            this.setTraceStatus(t('Solo disponible para códigos de barras lineales.'));
+            return;
+        }
+
+        const payload = (this.state.fields.code_value || '').trim();
+        if (!payload) {
+            this.setTraceStatus(t('Escribe el código antes de calcar.'));
+            return;
+        }
+
+        if (this.codeTrace) {
+            this.codeTrace.disabled = true;
+        }
+        this.setTraceStatus(t('Analizando barras de la foto…'));
+        await new Promise((resolve) => requestAnimationFrame(() => resolve()));
+
+        try {
+            const candidates = traceBarcodeCandidates(this.traceImage, { maxCandidates: 12 });
+            if (!candidates.length) {
+                throw new Error('No se detectaron barras.');
+            }
+
+            let traced = null;
+            for (const candidate of candidates) {
+                const canvas = runsToCanvas(candidate, { scale: 4 });
+                if (!canvas) {
+                    continue;
+                }
+                const context = canvas.getContext('2d', { willReadFrequently: true });
+                const imageData = context.getImageData(0, 0, canvas.width, canvas.height);
+                const decoded = await readWithZXing(imageData);
+                if (decoded?.text && barcodeMatchesPayload(payload, decoded.text)) {
+                    traced = candidate;
+                    break;
+                }
+            }
+            if (!traced) {
+                throw new Error('El código calcado no coincide.');
+            }
+
+            const vector = normalizeCodeVector({ ...traced, verified: true });
+            if (!vector) {
+                throw new Error('Patrón fuera de rango.');
+            }
+
+            this.state.codeVector = vector;
+            this.state.codeSource = 'traced';
+            this.setTraceStatus(t('Código calcado de la foto.'));
+            this.renderPreview();
+            this.options.toast?.(t('Código calcado de la foto.'));
+        } catch {
+            this.state.codeVector = null;
+            if (this.state.codeSource === 'traced') {
+                this.state.codeSource = this.state.decodedPayload ? 'decoded' : 'generated';
+            }
+            this.setTraceStatus(t('No se pudo calcar con seguridad; se usará el código regenerado.'));
+            this.renderPreview();
+        } finally {
+            if (this.codeTrace) {
+                this.codeTrace.disabled = !this.traceImage || !isLinearFormat(this.state.codeType);
+            }
+        }
+    }
+
     async recognize(canvas) {
         return recognizeCanvas(canvas, (percent, stage) => this.reportOcrStage(percent, stage));
     }
@@ -1324,9 +1551,13 @@ class PassGenerator {
         this.state.confidence = barcode ? 0.98 : (parsed?.confidence || 0);
 
         if (barcode?.code?.payload) {
+            this.state.fields.code_value = barcode.code.payload;
             this.state.decodedPayload = barcode.code.payload;
-            this.state.codeType = barcode.code.format || this.state.codeType;
+            this.state.codeType = CODE_FORMATS[barcode.code.format] ? barcode.code.format : this.state.codeType;
             this.state.codeSource = 'decoded';
+            this.state.codeText = barcode.code.text || this.state.codeText || '';
+            this.state.codeVector = null;
+            this.setTraceStatus('');
         }
 
         if (!this.state.themeTouched) {

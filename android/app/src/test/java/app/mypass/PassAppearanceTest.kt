@@ -105,14 +105,20 @@ class PassAppearanceTest {
 
     @Test
     fun every_texture_spec_is_accepted_and_unique() {
-        assertTrue("Expected the extended texture catalog", PASS_TEXTURE_SPECS.size >= 16)
+        assertEquals("Expected the full 28 texture catalog", 28, PASS_TEXTURE_SPECS.size)
         assertEquals(
             "Texture ids must be unique",
             PASS_TEXTURE_SPECS.size,
             PASS_TEXTURE_SPECS.map { it.id }.distinct().size,
         )
+        val expectedNew = setOf("deco", "terrazzo", "topo", "circuit", "bamboo", "cactus", "seigaiha", "fireworks")
+        assertTrue(PASS_TEXTURE_SPECS.map { it.id }.containsAll(expectedNew))
 
         PASS_TEXTURE_SPECS.forEach { spec ->
+            assertTrue(
+                "Unknown texture category ${spec.category}",
+                PASS_TEXTURE_CATEGORIES.any { it.id == spec.category },
+            )
             val appearance = normalizePassAppearance(
                 texture = spec.id,
                 textureSize = "md",

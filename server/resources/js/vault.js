@@ -7,6 +7,7 @@ import { MedicalApp, medicalFromItem, isMedicalItem } from './medical';
 import { InsuranceApp, insuranceFromItem, isInsuranceItem } from './insurance';
 import { centerCardInView, createCompactCard, createFlipCard, setDeckFlipped, syncDeckHeight } from './card-deck';
 import { DocumentViewer } from './document-viewer';
+import { isMissingFileError } from './file-snapshot';
 
 const t = (key) => window.mypassT ? window.mypassT(key) : key;
 const tf = (key, values) => window.mypassTF ? window.mypassTF(key, values) : key;
@@ -4113,8 +4114,15 @@ async function uploadEncryptedBytes(encrypted) {
 }
 
 async function uploadFile(file) {
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    return uploadEncryptedBytes(encryptFile(bytes));
+    try {
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        return uploadEncryptedBytes(encryptFile(bytes));
+    } catch (error) {
+        if (isMissingFileError(error)) {
+            throw new Error(t('El archivo seleccionado ya no está disponible. Vuelve a elegirlo.'));
+        }
+        throw error;
+    }
 }
 
 async function addItem(event) {

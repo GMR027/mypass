@@ -1,16 +1,16 @@
 {
   "es": [
-    "Nuevo visor de documentos a pantalla completa en Android y web, con zoom y navegación por páginas.",
-    "Los PDFs y las imágenes ya se ven a tamaño completo en el móvil, sin miniaturas.",
-    "El visor web permite abrir documentos, pólizas y adjuntos médicos sin salir de la app.",
-    "Añadidas 14 texturas nuevas para pases: panal, zigzag, escamas, hojas, flores, huellas, estrellas, lunas, nubes, café, música, viajes, confeti y corazones.",
-    "El catálogo de texturas ahora tiene 20 estilos y se puede combinar con tamaño, repetición y opacidad."
+    "Nuevo motor de autocompletado para pólizas de seguros: reconoce mejor PDFs en columnas, fechas, primas, coberturas y datos de aseguradoras de México, EUA y España.",
+    "El OCR de pases ahora puede calcar códigos de barras lineales desde la foto original y permite escribir el texto visible del código.",
+    "Se añadieron los formatos Data Matrix, Code 39, Code 93, ITF, EAN-13, EAN-8, UPC-A y Codabar.",
+    "Ocho texturas nuevas (Seigaiha, Bambú, Cactus, Topografía, Art Déco, Terrazo, Circuito y Fuegos artificiales) con categorías para elegir más rápido.",
+    "Nueva paleta Materialize y avisos claros cuando el archivo seleccionado ya no está disponible."
   ],
   "en": [
-    "New full-screen document viewer on Android and web, with zoom and page navigation.",
-    "PDFs and images now display at full size on mobile, no more tiny previews.",
-    "The web viewer opens documents, insurance policies and medical attachments without leaving the app.",
-    "Added 14 new pass textures: honeycomb, zigzag, scales, leaves, flowers, paw prints, stars, moons, clouds, coffee, music, travel, confetti and hearts.",
-    "The texture catalog now has 20 styles that can be combined with size, repeat and opacity."
+    "New insurance policy autofill engine: better recognition of column-based PDFs, dates, premiums, coverages and insurer data from Mexico, the US and Spain.",
+    "Pass OCR can now trace linear barcodes from the original photo and lets you enter the visible code text.",
+    "Added Data Matrix, Code 39, Code 93, ITF, EAN-13, EAN-8, UPC-A and Codabar formats.",
+    "Eight new textures (Seigaiha, Bamboo, Cactus, Topography, Art Deco, Terrazzo, Circuit and Fireworks) with categories for faster selection.",
+    "New Materialize palette and clearer messages when the selected file is no longer available."
   ]
 }

@@ -126,6 +126,14 @@ private fun DrawScope.drawTexturePattern(
         "travel" -> drawTravel(tileWidth, tileHeight, factor, alpha)
         "confetti" -> drawConfetti(tileWidth, tileHeight, factor, alpha)
         "hearts" -> drawHearts(tileWidth, tileHeight, factor, alpha)
+        "seigaiha" -> drawSeigaiha(tileWidth, tileHeight, factor, alpha)
+        "bamboo" -> drawBamboo(tileWidth, tileHeight, factor, alpha)
+        "cactus" -> drawCactus(tileWidth, tileHeight, factor, alpha)
+        "topo" -> drawTopo(tileWidth, tileHeight, factor, alpha)
+        "deco" -> drawDeco(tileWidth, tileHeight, factor, alpha)
+        "terrazzo" -> drawTerrazzo(tileWidth, tileHeight, factor, alpha)
+        "circuit" -> drawCircuit(tileWidth, tileHeight, factor, alpha)
+        "fireworks" -> drawFireworks(tileWidth, tileHeight, factor, alpha)
     }
 }
 

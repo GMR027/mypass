@@ -1,4 +1,5 @@
 import { applyAppearance, normalizeAppearance } from './pass-appearance';
+import { buildRunsSvg, isLinearFormat, normalizeCodeVector } from './barcode-vector';
 import { centerCardInView } from './card-deck';
 import { passMapUrl } from './geo';
 import { downloadCalendar, passCalendar } from './calendar';
@@ -22,6 +23,51 @@ const THEME_COLORS = {
     obsidian: '#18181b',
     burgundy: '#7f1d1d',
     amber: '#9a3412',
+    materialIndigo: '#283593',
+    materialBlue: '#0d47a1',
+    materialCyan: '#006064',
+    materialTeal: '#00695c',
+    materialGreen: '#2e7d32',
+    materialLime: '#827717',
+    materialDeepOrange: '#bf360c',
+    materialBrown: '#5d4037',
+    materialBlueGrey: '#37474f',
+    materialPink: '#ad1457',
+    materialPurple: '#6a1b9a',
+    materialRed: '#b71c1c',
+};
+
+const THEME_PALETTES = {
+    classic: ['midnight', 'violet', 'forest', 'obsidian', 'burgundy', 'amber'],
+    materialize: [
+        'materialIndigo',
+        'materialBlue',
+        'materialCyan',
+        'materialTeal',
+        'materialGreen',
+        'materialLime',
+        'materialDeepOrange',
+        'materialBrown',
+        'materialBlueGrey',
+        'materialPink',
+        'materialPurple',
+        'materialRed',
+    ],
+};
+
+const CODE_FORMATS = {
+    qr: { bcid: 'qrcode', label: 'QR', twoDimensional: true },
+    aztec: { bcid: 'azteccode', label: 'Aztec', twoDimensional: true },
+    pdf417: { bcid: 'pdf417', label: 'PDF417', twoDimensional: true },
+    datamatrix: { bcid: 'datamatrix', label: 'Data Matrix', twoDimensional: true },
+    code128: { bcid: 'code128', label: 'Code 128' },
+    code39: { bcid: 'code39', label: 'Code 39' },
+    code93: { bcid: 'code93', label: 'Code 93' },
+    itf: { bcid: 'interleaved2of5', label: 'ITF' },
+    ean13: { bcid: 'ean13', label: 'EAN-13' },
+    ean8: { bcid: 'ean8', label: 'EAN-8' },
+    upca: { bcid: 'upca', label: 'UPC-A' },
+    codabar: { bcid: 'rationalizedCodabar', label: 'Codabar' },
 };
 
 function el(tag, className = '', text = null) {
@@ -411,12 +457,7 @@ function passDetailEntries(pass) {
 }
 
 function codeFormatLabel(pass) {
-    return {
-        qr: 'QR',
-        pdf417: 'PDF417',
-        aztec: 'Aztec',
-        code128: 'Code 128',
-    }[pass.code?.format || 'qr'] || 'QR';
+    return (CODE_FORMATS[pass.code?.format || 'qr'] || CODE_FORMATS.qr).label;
 }
 
 function passHeader(pass, badge = null, itemId = null) {
@@ -777,6 +818,33 @@ function createPassCardElement(item, options = {}) {
     return node;
 }
 
+function codeSvgElement(markup) {
+    if (!markup) {
+        return null;
+    }
+
+    const template = document.createElement('template');
+    template.innerHTML = markup.trim();
+    const svg = template.content.querySelector('svg');
+    if (!svg) {
+        return null;
+    }
+
+    const viewBox = svg.getAttribute('viewBox');
+    if (viewBox && (!svg.getAttribute('width') || !svg.getAttribute('height'))) {
+        const parts = viewBox.trim().split(/[\s,]+/).map(Number);
+        if (parts.length === 4 && parts.every(Number.isFinite)) {
+            svg.setAttribute('width', String(Math.max(1, Math.round(parts[2]))));
+            svg.setAttribute('height', String(Math.max(1, Math.round(parts[3]))));
+        }
+    }
+
+    svg.classList.add('mx-auto', 'h-auto', 'max-w-full');
+    svg.setAttribute('role', 'img');
+    svg.setAttribute('aria-label', t('Código del pase'));
+    return svg;
+}
+
 async function renderCodeInto(container, payload, format = 'qr', options = {}) {
     if (!container) {
         return null;
@@ -791,51 +859,76 @@ async function renderCodeInto(container, payload, format = 'qr', options = {}) {
 
     container.appendChild(el('p', 'animate-pulse px-3 py-8 text-center text-sm text-on-surface-variant', t('Generando código…')));
 
-    const bcid = {
-        qr: 'qrcode',
-        pdf417: 'pdf417',
-        aztec: 'azteccode',
-        code128: 'code128',
-    }[format] || 'qrcode';
+    const formatInfo = CODE_FORMATS[format] || CODE_FORMATS.qr;
+    const bcid = formatInfo.bcid;
+    const linear = isLinearFormat(format);
     const size = options.size || (options.scale ? Math.round(options.scale * 80) : 320);
 
+    const mountOutput = (svg) => {
+        const output = el('div', 'mp-code-output');
+        output.appendChild(svg);
+        const visibleText = typeof options.text === 'string' ? options.text.trim() : '';
+        const fallbackText = linear && options.includeText !== false ? String(payload) : '';
+        const codeText = visibleText || fallbackText;
+        if (codeText) {
+            output.appendChild(el('div', 'mp-code-text', codeText));
+        }
+        container.replaceChildren(output);
+        return { format: bcid, svg, element: output };
+    };
+
     try {
-        const canvas = document.createElement('canvas');
+        if (linear) {
+            const vector = normalizeCodeVector(options.vector);
+            if (vector) {
+                const svg = codeSvgElement(buildRunsSvg(vector, { width: size }));
+                if (svg) {
+                    return mountOutput(svg);
+                }
+            }
+        }
 
         if (bcid === 'qrcode') {
             const { default: QRCode } = await import('qrcode');
-            await QRCode.toCanvas(canvas, String(payload), {
+            const markup = await QRCode.toString(String(payload), {
+                type: 'svg',
                 width: size,
-                margin: 2,
+                margin: 4,
                 errorCorrectionLevel: 'M',
                 color: { dark: '#000000', light: '#ffffff' },
             });
-        } else {
-            const module = await import('bwip-js');
-            const bwip = module.default ?? module;
-            const settings = {
-                bcid,
-                text: String(payload),
-                scale: options.scale ?? 3,
-                backgroundcolor: 'FFFFFF',
-                paddingwidth: 2,
-                paddingheight: 2,
-            };
-
-            if (bcid === 'code128') {
-                settings.height = 14;
-                settings.includetext = options.includeText ?? true;
-                settings.textsize = 8;
+            const svg = codeSvgElement(markup);
+            if (!svg) {
+                throw new Error('SVG vacío');
             }
-
-            bwip.toCanvas(canvas, settings);
+            return mountOutput(svg);
         }
 
-        canvas.className = 'mx-auto h-auto max-w-full';
-        canvas.setAttribute('role', 'img');
-        canvas.setAttribute('aria-label', t('Código del pase'));
-        container.replaceChildren(canvas);
-        return { format: bcid, canvas };
+        const module = await import('bwip-js');
+        const bwip = module.default ?? module;
+        const settings = {
+            bcid,
+            text: String(payload),
+            scale: options.scale ?? 3,
+            backgroundcolor: 'FFFFFF',
+            paddingwidth: 10,
+            paddingheight: linear ? 4 : 10,
+        };
+
+        if (linear) {
+            settings.height = 14;
+            settings.includetext = false;
+        }
+        if (bcid === 'code93') {
+            settings.includecheck = true;
+        }
+
+        const markup = bwip.toSVG(settings);
+        const svg = codeSvgElement(markup);
+        if (!svg) {
+            throw new Error('SVG vacío');
+        }
+        return mountOutput(svg);
     } catch (error) {
         if (bcid !== 'qrcode' && options.fallback !== false) {
             return renderCodeInto(container, payload, 'qr', { ...options, fallback: false });
@@ -1225,6 +1318,8 @@ class WalletApp {
                     renderCodeInto(codeWrap, passPayload(entry.item, entry.pass), entry.pass.code?.format || 'qr', {
                         scale: 3,
                         includeText: false,
+                        vector: entry.pass.code?.vector,
+                        text: entry.pass.code?.text,
                     }).then(() => this.syncFlipHeight(card));
                 }
             }
@@ -1278,16 +1373,13 @@ class WalletApp {
 
         const payload = passPayload(item, pass);
         const format = pass.code?.format || 'qr';
-        this.codeFormatBadge.textContent = {
-            qr: 'QR',
-            pdf417: 'PDF417',
-            aztec: 'Aztec',
-            code128: 'Code 128',
-        }[format] || 'QR';
+        this.codeFormatBadge.textContent = (CODE_FORMATS[format] || CODE_FORMATS.qr).label;
         this.codeCaption.textContent = payload.length > 74 ? `${payload.slice(0, 74)}…` : payload;
-        this.codeHash.textContent = pass.code?.source === 'decoded'
-            ? t('Código leído del boleto original')
-            : t('Código generado por My Pass');
+        this.codeHash.textContent = pass.code?.source === 'traced'
+            ? t('Código calcado de la foto original')
+            : (pass.code?.source === 'decoded'
+                ? t('Código leído del boleto original')
+                : t('Código generado por My Pass'));
         this.itemId.textContent = item.id.slice(0, 8).toUpperCase();
 
         const shareAllowed = pass.options?.share !== false && this.options.canShare();
@@ -1311,7 +1403,11 @@ class WalletApp {
             this.calendarButton.hidden = !passCalendar(item, pass);
         }
 
-        renderCodeInto(this.codeCanvas, payload, format, { scale: 4 });
+        renderCodeInto(this.codeCanvas, payload, format, {
+            scale: 4,
+            vector: pass.code?.vector,
+            text: pass.code?.text,
+        });
     }
 
     renderArchive(entries) {
@@ -1506,10 +1602,12 @@ class WalletApp {
             const result = await renderCodeInto(this.presentationCode, passPayload(item, pass), pass.code?.format || 'qr', {
                 scale: 6,
                 includeText: false,
+                vector: pass.code?.vector,
+                text: pass.code?.text,
             });
-            if (result?.canvas) {
-                result.canvas.style.maxHeight = 'min(48dvh, 380px)';
-                result.canvas.style.width = 'auto';
+            if (result?.svg) {
+                result.svg.style.maxHeight = 'min(48dvh, 380px)';
+                result.svg.style.width = 'auto';
             }
         } finally {
             if (this.presentation && !this.presentation.open) {
@@ -1590,34 +1688,72 @@ class WalletApp {
         }
     }
 
-    downloadSelected() {
-        const entry = this.selectedEntry();
-        const canvas = this.codeCanvas?.querySelector('canvas');
-        if (!entry || !canvas) {
-            this.options.toast(t('No se pudo generar la imagen del código.'));
-            return;
+    async codeImageDataUrl() {
+        const svg = this.codeCanvas?.querySelector('svg');
+        if (!svg) {
+            const canvas = this.codeCanvas?.querySelector('canvas');
+            return canvas ? canvas.toDataURL('image/png') : null;
         }
 
-        const link = document.createElement('a');
-        link.href = canvas.toDataURL('image/png');
-        link.download = `my-pass-${entry.pass.title.replace(/[^a-z0-9]+/gi, '-').toLowerCase() || 'pase'}.png`;
-        link.click();
-        this.options.toast(t('Código descargado como imagen.'));
+        const markup = new XMLSerializer().serializeToString(svg);
+        const blob = new Blob([markup], { type: 'image/svg+xml;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        try {
+            const image = new Image();
+            await new Promise((resolve, reject) => {
+                image.onload = resolve;
+                image.onerror = () => reject(new Error('No se pudo cargar el código.'));
+                image.src = url;
+            });
+            const viewBox = svg.viewBox?.baseVal;
+            const width = Math.max(1, Math.round(viewBox?.width || svg.width?.baseVal?.value || 720));
+            const height = Math.max(1, Math.round(viewBox?.height || svg.height?.baseVal?.value || 360));
+            const scale = Math.max(1, Math.min(4, 1280 / Math.max(width, height)));
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.round(width * scale);
+            canvas.height = Math.round(height * scale);
+            const context = canvas.getContext('2d');
+            context.fillStyle = '#ffffff';
+            context.fillRect(0, 0, canvas.width, canvas.height);
+            context.drawImage(image, 0, 0, canvas.width, canvas.height);
+            return canvas.toDataURL('image/png');
+        } finally {
+            URL.revokeObjectURL(url);
+        }
     }
 
-    printSelected() {
+    async downloadSelected() {
         const entry = this.selectedEntry();
         if (!entry) {
             return;
         }
 
-        const canvas = this.codeCanvas?.querySelector('canvas');
+        const dataUrl = await this.codeImageDataUrl().catch(() => null);
+        if (!dataUrl) {
+            this.options.toast(t('No se pudo generar la imagen del código.'));
+            return;
+        }
+
+        const link = document.createElement('a');
+        link.href = dataUrl;
+        link.download = `my-pass-${entry.pass.title.replace(/[^a-z0-9]+/gi, '-').toLowerCase() || 'pase'}.png`;
+        link.click();
+        this.options.toast(t('Código descargado como imagen.'));
+    }
+
+    async printSelected() {
+        const entry = this.selectedEntry();
+        if (!entry) {
+            return;
+        }
+
         const popup = window.open('', '_blank');
         if (!popup) {
             this.options.toast(t('El navegador bloqueó la ventana de impresión.'));
             return;
         }
         popup.opener = null;
+        const dataUrl = await this.codeImageDataUrl().catch(() => null);
 
         const doc = popup.document;
         doc.title = entry.pass.title;
@@ -1642,13 +1778,21 @@ class WalletApp {
         subtitle.textContent = [entry.pass.issuer, entry.pass.holder].filter(Boolean).join(' · ');
         doc.body.appendChild(subtitle);
 
-        if (canvas) {
+        if (dataUrl) {
             const code = doc.createElement('div');
             code.className = 'code';
             const image = doc.createElement('img');
-            image.src = canvas.toDataURL('image/png');
+            image.src = dataUrl;
             image.alt = t('Código del pase');
             code.appendChild(image);
+            if (entry.pass.code?.text) {
+                const caption = doc.createElement('p');
+                caption.style.textAlign = 'center';
+                caption.style.fontFamily = 'ui-monospace, monospace';
+                caption.style.whiteSpace = 'pre-line';
+                caption.textContent = entry.pass.code.text;
+                code.appendChild(caption);
+            }
             doc.body.appendChild(code);
         }
 
@@ -1720,6 +1864,7 @@ export {
     WalletApp,
     categoryIcon,
     categoryLabel,
+    CODE_FORMATS,
     createPassCardElement,
     formatDate,
     formatTime,
@@ -1728,4 +1873,5 @@ export {
     passPayload,
     renderCodeInto,
     THEME_COLORS,
+    THEME_PALETTES,
 };

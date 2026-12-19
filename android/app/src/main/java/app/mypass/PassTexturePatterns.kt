@@ -480,6 +480,302 @@ internal fun DrawScope.drawHearts(tileWidth: Float, tileHeight: Float, factor: F
     }
 }
 
+internal fun DrawScope.drawSeigaiha(tileWidth: Float, tileHeight: Float, factor: Float, alpha: Float) {
+    val stroke = textureStroke(factor)
+    val color = textureInk(alpha, 0.17f)
+    val radii = listOf(tileWidth * 0.5f, tileWidth * 0.344f, tileWidth * 0.188f)
+
+    forEachTextureCell(tileWidth, tileHeight) { centerX, centerY, _, _ ->
+        val baseY = centerY + tileHeight * 0.45f
+        radii.forEach { radius ->
+            drawArc(
+                color = color,
+                startAngle = 180f,
+                sweepAngle = 180f,
+                useCenter = false,
+                topLeft = Offset(centerX - radius, baseY - radius),
+                size = Size(radius * 2f, radius * 2f),
+                style = Stroke(width = stroke),
+            )
+        }
+    }
+}
+
+internal fun DrawScope.drawBamboo(tileWidth: Float, tileHeight: Float, factor: Float, alpha: Float) {
+    val stroke = textureStroke(factor, 1.1f)
+    val color = textureInk(alpha, 0.17f)
+
+    forEachTextureCell(tileWidth, tileHeight) { centerX, centerY, _, _ ->
+        val left = centerX - tileWidth / 2f
+        val top = centerY - tileHeight / 2f
+        val firstX = left + tileWidth * 0.286f
+        val secondX = left + tileWidth * 0.714f
+        drawLine(color, Offset(firstX, top), Offset(firstX, top + tileHeight), strokeWidth = stroke)
+        drawLine(color, Offset(secondX, top), Offset(secondX, top + tileHeight), strokeWidth = stroke)
+
+        val nodeHalf = tileWidth * 0.107f
+        listOf(0.25f, 0.625f, 0.917f).forEach { fraction ->
+            val y = top + tileHeight * fraction
+            drawLine(color, Offset(firstX - nodeHalf, y), Offset(firstX + nodeHalf, y), strokeWidth = stroke)
+        }
+        listOf(0.125f, 0.458f, 0.792f).forEach { fraction ->
+            val y = top + tileHeight * fraction
+            drawLine(color, Offset(secondX - nodeHalf, y), Offset(secondX + nodeHalf, y), strokeWidth = stroke)
+        }
+
+        val firstLeaf = Path().apply {
+            moveTo(left + tileWidth * 0.46f, top + tileHeight * 0.40f)
+            quadraticBezierTo(
+                left + tileWidth * 0.56f,
+                top + tileHeight * 0.30f,
+                left + tileWidth * 0.57f,
+                top + tileHeight * 0.23f,
+            )
+            quadraticBezierTo(
+                left + tileWidth * 0.46f,
+                top + tileHeight * 0.30f,
+                left + tileWidth * 0.46f,
+                top + tileHeight * 0.40f,
+            )
+        }
+        drawPath(firstLeaf, color = color, style = Stroke(width = stroke))
+
+        val secondLeaf = Path().apply {
+            moveTo(left + tileWidth * 0.54f, top + tileHeight * 0.73f)
+            quadraticBezierTo(
+                left + tileWidth * 0.44f,
+                top + tileHeight * 0.63f,
+                left + tileWidth * 0.43f,
+                top + tileHeight * 0.56f,
+            )
+            quadraticBezierTo(
+                left + tileWidth * 0.54f,
+                top + tileHeight * 0.63f,
+                left + tileWidth * 0.54f,
+                top + tileHeight * 0.73f,
+            )
+        }
+        drawPath(secondLeaf, color = color, style = Stroke(width = stroke))
+    }
+}
+
+internal fun DrawScope.drawCactus(tileWidth: Float, tileHeight: Float, factor: Float, alpha: Float) {
+    val stroke = textureStroke(factor, 1.1f)
+    val color = textureInk(alpha, 0.18f)
+
+    forEachTextureCell(tileWidth, tileHeight) { centerX, centerY, _, _ ->
+        val left = centerX - tileWidth / 2f
+        val top = centerY - tileHeight / 2f
+
+        val stem = Path().apply {
+            moveTo(left + tileWidth * 0.417f, top + tileHeight * 0.889f)
+            lineTo(left + tileWidth * 0.417f, top + tileHeight * 0.417f)
+            quadraticBezierTo(
+                left + tileWidth * 0.417f,
+                top + tileHeight * 0.333f,
+                left + tileWidth * 0.5f,
+                top + tileHeight * 0.333f,
+            )
+            quadraticBezierTo(
+                left + tileWidth * 0.583f,
+                top + tileHeight * 0.333f,
+                left + tileWidth * 0.583f,
+                top + tileHeight * 0.417f,
+            )
+            lineTo(left + tileWidth * 0.583f, top + tileHeight * 0.889f)
+        }
+        drawPath(stem, color = color, style = Stroke(width = stroke))
+
+        val leftArm = Path().apply {
+            moveTo(left + tileWidth * 0.417f, top + tileHeight * 0.639f)
+            lineTo(left + tileWidth * 0.333f, top + tileHeight * 0.639f)
+            quadraticBezierTo(
+                left + tileWidth * 0.25f,
+                top + tileHeight * 0.639f,
+                left + tileWidth * 0.25f,
+                top + tileHeight * 0.556f,
+            )
+            lineTo(left + tileWidth * 0.25f, top + tileHeight * 0.417f)
+        }
+        drawPath(leftArm, color = color, style = Stroke(width = stroke))
+
+        val rightArm = Path().apply {
+            moveTo(left + tileWidth * 0.583f, top + tileHeight * 0.528f)
+            lineTo(left + tileWidth * 0.667f, top + tileHeight * 0.528f)
+            quadraticBezierTo(
+                left + tileWidth * 0.75f,
+                top + tileHeight * 0.528f,
+                left + tileWidth * 0.75f,
+                top + tileHeight * 0.444f,
+            )
+            lineTo(left + tileWidth * 0.75f, top + tileHeight * 0.333f)
+        }
+        drawPath(rightArm, color = color, style = Stroke(width = stroke))
+
+        drawLine(
+            color,
+            Offset(left + tileWidth * 0.333f, top + tileHeight * 0.889f),
+            Offset(left + tileWidth * 0.667f, top + tileHeight * 0.889f),
+            strokeWidth = stroke,
+        )
+        drawLine(
+            color,
+            Offset(left + tileWidth * 0.222f, top + tileHeight * 0.944f),
+            Offset(left + tileWidth * 0.778f, top + tileHeight * 0.944f),
+            strokeWidth = stroke,
+        )
+    }
+}
+
+internal fun DrawScope.drawTopo(tileWidth: Float, tileHeight: Float, factor: Float, alpha: Float) {
+    val stroke = textureStroke(factor)
+    val color = textureInk(alpha, 0.17f)
+    val rings = listOf(
+        0.39f to 0.42f,
+        0.25f to 0.27f,
+        0.125f to 0.135f,
+    )
+
+    forEachTextureCell(tileWidth, tileHeight) { centerX, centerY, _, _ ->
+        rings.forEach { (widthFactor, heightFactor) ->
+            val radiusX = tileWidth * widthFactor
+            val radiusY = tileHeight * heightFactor
+            drawOval(
+                color = color,
+                topLeft = Offset(centerX - radiusX, centerY - radiusY),
+                size = Size(radiusX * 2f, radiusY * 2f),
+                style = Stroke(width = stroke),
+            )
+        }
+    }
+}
+
+internal fun DrawScope.drawDeco(tileWidth: Float, tileHeight: Float, factor: Float, alpha: Float) {
+    val stroke = textureStroke(factor)
+    val color = textureInk(alpha, 0.16f)
+    val radii = listOf(tileWidth * 0.4375f, tileWidth * 0.281f, tileWidth * 0.125f)
+
+    forEachTextureCell(tileWidth, tileHeight) { centerX, centerY, _, _ ->
+        val bottom = centerY + tileHeight / 2f
+        drawLine(color, Offset(centerX - tileWidth / 2f, centerY), Offset(centerX + tileWidth / 2f, centerY), strokeWidth = stroke)
+        drawLine(color, Offset(centerX - tileWidth / 2f, bottom), Offset(centerX + tileWidth / 2f, bottom), strokeWidth = stroke)
+        radii.forEach { radius ->
+            drawArc(
+                color = color,
+                startAngle = 180f,
+                sweepAngle = 180f,
+                useCenter = false,
+                topLeft = Offset(centerX - radius, bottom - radius),
+                size = Size(radius * 2f, radius * 2f),
+                style = Stroke(width = stroke),
+            )
+        }
+    }
+}
+
+internal fun DrawScope.drawTerrazzo(tileWidth: Float, tileHeight: Float, factor: Float, alpha: Float) {
+    val color = textureInk(alpha, 0.18f)
+
+    forEachTextureCell(tileWidth, tileHeight) { centerX, centerY, _, _ ->
+        val left = centerX - tileWidth / 2f
+        val top = centerY - tileHeight / 2f
+
+        fun chip(vararg points: Pair<Float, Float>) {
+            val path = Path()
+            points.forEachIndexed { index, (x, y) ->
+                val px = left + tileWidth * x
+                val py = top + tileHeight * y
+                if (index == 0) path.moveTo(px, py) else path.lineTo(px, py)
+            }
+            path.close()
+            drawPath(path, color = color, style = Fill)
+        }
+
+        chip(0.159f to 0.205f, 0.273f to 0.159f, 0.318f to 0.273f, 0.227f to 0.341f, 0.136f to 0.250f)
+        drawCircle(color, radius = tileWidth * 0.050f, center = Offset(left + tileWidth * 0.682f, top + tileHeight * 0.227f))
+        chip(0.795f to 0.523f, 0.909f to 0.568f, 0.886f to 0.682f, 0.773f to 0.659f)
+        drawCircle(color, radius = tileWidth * 0.043f, center = Offset(left + tileWidth * 0.341f, top + tileHeight * 0.682f))
+        chip(0.545f to 0.841f, 0.636f to 0.773f, 0.727f to 0.864f, 0.659f to 0.932f)
+        drawCircle(color, radius = tileWidth * 0.034f, center = Offset(left + tileWidth * 0.159f, top + tileHeight * 0.886f))
+        drawCircle(color, radius = tileWidth * 0.032f, center = Offset(left + tileWidth * 0.864f, top + tileHeight * 0.864f))
+        chip(0.409f to 0.409f, 0.477f to 0.364f, 0.545f to 0.432f, 0.500f to 0.500f)
+    }
+}
+
+internal fun DrawScope.drawCircuit(tileWidth: Float, tileHeight: Float, factor: Float, alpha: Float) {
+    val stroke = textureStroke(factor, 1.1f)
+    val color = textureInk(alpha, 0.17f)
+    val dotsColor = textureInk(alpha, 0.18f)
+
+    forEachTextureCell(tileWidth, tileHeight) { centerX, centerY, _, _ ->
+        val left = centerX - tileWidth / 2f
+        val top = centerY - tileHeight / 2f
+
+        fun path(vararg points: Pair<Float, Float>) {
+            val drawn = Path()
+            points.forEachIndexed { index, (x, y) ->
+                val px = left + tileWidth * x
+                val py = top + tileHeight * y
+                if (index == 0) drawn.moveTo(px, py) else drawn.lineTo(px, py)
+            }
+            drawPath(drawn, color = color, style = Stroke(width = stroke))
+        }
+
+        path(0f to 0.2f, 0.25f to 0.2f, 0.35f to 0.3f, 0.6f to 0.3f)
+        path(0.8f to 0f, 0.8f to 0.25f, 0.9f to 0.35f, 0.9f to 0.6f)
+        path(0.2f to 1f, 0.2f to 0.75f, 0.35f to 0.6f, 0.6f to 0.6f)
+        path(1f to 0.65f, 0.8f to 0.65f)
+        path(0.5f to 0.6f, 0.5f to 0.85f)
+        path(0f to 0.8f, 0.2f to 0.8f)
+        path(0.6f to 0.35f, 0.8f to 0.35f, 0.9f to 0.45f)
+
+        listOf(
+            0.6f to 0.3f,
+            0.6f to 0.85f,
+            0.8f to 0.65f,
+            0.2f to 0.8f,
+        ).forEach { (x, y) ->
+            drawCircle(dotsColor, radius = tileWidth * 0.0425f, center = Offset(left + tileWidth * x, top + tileHeight * y))
+        }
+        drawCircle(dotsColor, radius = tileWidth * 0.0375f, center = Offset(left + tileWidth * 0.8f, top + tileHeight * 0.35f))
+    }
+}
+
+internal fun DrawScope.drawFireworks(tileWidth: Float, tileHeight: Float, factor: Float, alpha: Float) {
+    val stroke = textureStroke(factor, 1.1f)
+    val color = textureInk(alpha, 0.19f)
+
+    forEachTextureCell(tileWidth, tileHeight) { centerX, centerY, _, _ ->
+        val center = Offset(centerX, centerY)
+        val rx = tileWidth * 0.34f
+        val ry = tileHeight * 0.34f
+        val dx = tileWidth * 0.23f
+        val dy = tileHeight * 0.23f
+        val endpoints = listOf(
+            Offset(centerX, centerY - ry),
+            Offset(centerX + rx, centerY),
+            Offset(centerX, centerY + ry),
+            Offset(centerX - rx, centerY),
+            Offset(centerX + dx, centerY - dy),
+            Offset(centerX + dx, centerY + dy),
+            Offset(centerX - dx, centerY + dy),
+            Offset(centerX - dx, centerY - dy),
+        )
+        endpoints.forEach { endpoint ->
+            drawLine(color, center, endpoint, strokeWidth = stroke)
+        }
+        drawCircle(color, radius = tileWidth * 0.034f, center = center)
+        listOf(
+            Offset(centerX - rx, centerY - ry),
+            Offset(centerX + rx, centerY - ry),
+            Offset(centerX + rx, centerY + ry),
+            Offset(centerX - rx, centerY + ry),
+        ).forEach { dot ->
+            drawCircle(color, radius = tileWidth * 0.023f, center = dot)
+        }
+    }
+}
+
 private inline fun DrawScope.forEachTextureCell(
     tileWidth: Float,
     tileHeight: Float,

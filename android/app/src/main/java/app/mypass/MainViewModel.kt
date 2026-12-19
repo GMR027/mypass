@@ -102,6 +102,8 @@ data class UiPass(
     val codePayload: String?,
     val codeFormat: String,
     val codeSource: String,
+    val codeText: String = "",
+    val codeVector: BarcodeVector? = null,
     val themeColor: String,
     val options: Map<String, Boolean>,
     val logo: String? = null,
@@ -373,6 +375,8 @@ data class PassDraft(
     val codePayload: String = "",
     val codeFormat: String = "qr",
     val codeSource: String = "generated",
+    val codeText: String = "",
+    val codeVector: BarcodeVector? = null,
     val themeColor: String = "#0c2340",
     val logo: String? = null,
     val appearance: PassAppearance = PassAppearance(),
@@ -3831,6 +3835,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 codePayload = pass.codePayload.orEmpty(),
                 codeFormat = pass.codeFormat,
                 codeSource = pass.codeSource,
+                codeText = pass.codeText,
+                codeVector = pass.codeVector,
                 themeColor = pass.themeColor,
                 logo = pass.logo,
                 appearance = pass.appearance,
@@ -4949,6 +4955,56 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             .put("period", period)
     }
 
+    private fun traceVerifiedBarcode(
+        bitmap: Bitmap,
+        payload: String,
+        format: String,
+    ): BarcodeVector? {
+        if (!Barcode.isLinearFormat(format) || payload.isBlank()) {
+            return null
+        }
+        val candidates = runCatching { BarcodeTracer.traceCandidates(bitmap) }
+            .getOrDefault(emptyList())
+        for (traced in candidates) {
+            val rendered = Barcode.generate(payload, format, 900, traced) ?: continue
+            val decoded = try {
+                Barcode.decode(rendered)
+            } finally {
+                rendered.recycle()
+            }
+            if (decoded != null && Barcode.matchesPayload(payload, decoded.text)) {
+                return traced.copy(verified = true)
+            }
+        }
+        return null
+    }
+
+    fun tracePassCode(
+        sourcePath: String,
+        payload: String,
+        format: String,
+        onResult: (BarcodeVector?) -> Unit,
+    ) {
+        if (!Barcode.isLinearFormat(format) || payload.isBlank()) {
+            onResult(null)
+            return
+        }
+
+        viewModelScope.launch(Dispatchers.Default) {
+            val result = runCatching {
+                val bitmap = decodeSampledBitmap(File(sourcePath), 1600)
+                try {
+                    traceVerifiedBarcode(bitmap, payload.trim(), format)
+                } finally {
+                    bitmap.recycle()
+                }
+            }.getOrNull()
+            withContext(Dispatchers.Main) {
+                onResult(result)
+            }
+        }
+    }
+
     private fun analyzeBitmap(
         bitmap: Bitmap,
         sourcePath: String?,
@@ -4957,6 +5013,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     ): PassDraft {
         val ocrText = runCatching { Ocr.extract(getApplication(), bitmap) }.getOrDefault("")
         val barcode = Barcode.decode(bitmap)
+        val tracedVector = if (barcode != null && Barcode.isLinearFormat(barcode.format)) {
+            traceVerifiedBarcode(bitmap, barcode.text, barcode.format)
+        } else {
+            null
+        }
         val bcbp = barcode?.text?.let { PassParser.parseBcbp(it) }
         val parsed = PassParser.parse(ocrText.ifBlank { barcode?.text.orEmpty() })
         val category = bcbp?.category ?: parsed.category
@@ -4981,7 +5042,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             notes = parsed.notes,
             codePayload = barcode?.text ?: bcbp?.codePayload.orEmpty(),
             codeFormat = barcode?.format ?: "qr",
-            codeSource = if (barcode != null) "decoded" else "generated",
+            codeSource = when {
+                tracedVector != null -> "traced"
+                barcode != null -> "decoded"
+                else -> "generated"
+            },
+            codeVector = tracedVector,
             themeColor = passThemeColor(category, null),
             options = mapOf(
                 "presentation" to true,
@@ -5047,7 +5113,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 JSONObject()
                     .put("payload", payload)
                     .put("format", draft.codeFormat)
-                    .put("source", draft.codeSource),
+                    .put("source", draft.codeSource)
+                    .apply {
+                        if (draft.codeText.isNotBlank()) {
+                            put("text", draft.codeText.trim())
+                        }
+                        draft.codeVector?.let { put("vector", it.toJson()) }
+                    },
             )
             .put("themeColor", draft.themeColor)
             .put("logo", draft.logo ?: JSONObject.NULL)
@@ -5884,6 +5956,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             codePayload = code?.optString("payload")?.takeIf { it.isNotBlank() && it != "null" },
             codeFormat = code?.optString("format")?.takeIf { it.isNotBlank() && it != "null" } ?: "qr",
             codeSource = code?.optString("source")?.takeIf { it.isNotBlank() && it != "null" } ?: "generated",
+            codeText = code?.optString("text")?.takeIf { it.isNotBlank() && it != "null" }.orEmpty(),
+            codeVector = BarcodeVector.fromJson(code?.optJSONObject("vector")),
             themeColor = json.optString("themeColor").takeIf { it.isNotBlank() && it != "null" }
                 ?: passThemeColor(category, json.optString("theme")),
             options = options,
@@ -6177,6 +6251,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         "obsidian" -> "#18181b"
         "burgundy" -> "#7f1d1d"
         "amber" -> "#9a3412"
+        "materialIndigo" -> "#283593"
+        "materialBlue" -> "#0d47a1"
+        "materialCyan" -> "#006064"
+        "materialTeal" -> "#00695c"
+        "materialGreen" -> "#2e7d32"
+        "materialLime" -> "#827717"
+        "materialDeepOrange" -> "#bf360c"
+        "materialBrown" -> "#5d4037"
+        "materialBlueGrey" -> "#37474f"
+        "materialPink" -> "#ad1457"
+        "materialPurple" -> "#6a1b9a"
+        "materialRed" -> "#b71c1c"
         else -> when (category) {
             "flight" -> "#0c2340"
             "event" -> "#4c1d95"

@@ -76,6 +76,63 @@ export async function recognizeCanvas(canvas, onProgress) {
     }
 }
 
+export function layoutPdfText(items) {
+    const textItems = (items || []).filter((item) => {
+        const text = String(item?.str ?? '');
+        return text.trim().length > 0 && Array.isArray(item?.transform);
+    });
+    if (textItems.length === 0) {
+        return '';
+    }
+
+    const widths = textItems
+        .map((item) => Number(item.width) / Math.max(String(item.str).trim().length, 1))
+        .filter((width) => Number.isFinite(width) && width > 1 && width < 30)
+        .sort((a, b) => a - b);
+    const charWidth = widths[Math.floor(widths.length / 2)] || 5;
+    const minX = Math.min(...textItems.map((item) => Number(item.transform[4]) || 0));
+    const lines = [];
+
+    for (const item of textItems) {
+        const x = Number(item.transform[4]) || 0;
+        const y = Number(item.transform[5]) || 0;
+        const height = Math.abs(Number(item.height) || Number(item.transform[3]) || 10);
+        let line = lines.find((entry) => Math.abs(entry.y - y) <= Math.max(2, height * 0.35));
+        if (!line) {
+            line = { y, parts: [] };
+            lines.push(line);
+        }
+        line.parts.push({
+            x,
+            width: Number(item.width) || 0,
+            text: String(item.str),
+        });
+    }
+
+    lines.sort((a, b) => b.y - a.y);
+    return lines.map((line) => {
+        line.parts.sort((a, b) => a.x - b.x);
+        let output = '';
+        let previousEnd = null;
+        for (const part of line.parts) {
+            if (previousEnd === null) {
+                const indent = Math.max(0, Math.round((part.x - minX) / charWidth));
+                output += ' '.repeat(indent);
+            } else {
+                const gap = part.x - previousEnd;
+                if (gap >= charWidth * 0.6) {
+                    output += ' '.repeat(Math.max(1, Math.round(gap / charWidth)));
+                } else if (gap >= charWidth * 0.18) {
+                    output += ' ';
+                }
+            }
+            output += part.text;
+            previousEnd = part.x + part.width;
+        }
+        return output.replace(/\s+$/, '');
+    }).join('\n');
+}
+
 async function renderPdfPage(page, maxEdge = MAX_IMAGE_EDGE) {
     const viewport = page.getViewport({ scale: 2.2 });
     const width = Math.min(maxEdge, Math.round(viewport.width));
@@ -121,11 +178,12 @@ export async function extractPdfText(file, options = {}) {
         for (let currentPage = 1; currentPage <= pages; currentPage += 1) {
             const page = await doc.getPage(currentPage);
             const content = await page.getTextContent();
-            const pageText = content.items
-                .map((item) => `${item.str ?? ''}${item.hasEOL ? '\n' : ' '}`)
-                .join('')
-                .replace(/\s+\n/g, '\n')
-                .trim();
+            const pageText = layoutPdfText(content.items)
+                || content.items
+                    .map((item) => `${item.str ?? ''}${item.hasEOL ? '\n' : ' '}`)
+                    .join('')
+                    .replace(/\s+\n/g, '\n')
+                    .trim();
             text += `${pageText}\n`;
 
             if (!firstCanvas && currentPage === ocrPageNumber) {
